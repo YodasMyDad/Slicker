@@ -1,10 +1,22 @@
 {
   "name": "@yodasmydad/slicker",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "Slicker carousel rewritten from Slick in vanilla TypeScript - no jQuery dependency",
   "main": "slicker.js",
   "module": "slicker.esm.js",
   "types": "index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./slicker.esm.js",
+      "require": "./slicker.js",
+      "default": "./slicker.esm.js"
+    },
+    "./slicker.css": "./slicker.css",
+    "./slicker.js": "./slicker.js",
+    "./slicker.esm.js": "./slicker.esm.js",
+    "./package.json": "./package.json"
+  },
   "files": [
     "slicker.js",
     "slicker.js.map",
@@ -12,14 +24,19 @@
     "slicker.esm.js.map",
     "slicker.css",
     "index.d.ts",
-    "slick"
+    "dts",
+    "slick",
+    "README.md"
   ],
   "style": "slicker.css",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build && npm run build:types && npm run build:css",
-    "build:types": "tsc --declaration --emitDeclarationOnly --outDir .",
+    "typecheck": "tsc --noEmit",
+    "build": "npm run typecheck && vite build && npm run build:types && npm run build:css",
+    "build:types": "tsc --declaration --emitDeclarationOnly --declarationDir dts",
     "build:css": "sass src/slicker.scss slicker.css --style compressed --no-source-map",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "preview": "vite preview"
   },
   "keywords": [
@@ -33,11 +50,13 @@
   "author": "Lee Messenger",
   "license": "MIT",
   "devDependencies": {
-    "@vitejs/plugin-legacy": "^5.2.0",
-    "sass": "^1.94.2",
-    "terser": "^5.27.0",
-    "typescript": "^5.3.3",
-    "vite": "^5.0.11"
+    "@types/node": "^26.6.11",
+    "jsdom": "^31.0.1",
+    "sass": "^1.108.2",
+    "terser": "^5.51.4",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   },
   "repository": {
     "type": "git",

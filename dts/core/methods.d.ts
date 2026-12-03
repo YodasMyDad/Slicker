@@ -47,10 +47,3 @@ export declare function autoPlay(this: Slick): void;
  * Autoplay iterator
  */
 export declare function autoPlayIterator(this: Slick): void;
-/**
- * Placeholder for methods to be implemented
- */
-export declare function lazyLoad(_: Slick): void;
-export declare function progressiveLazyLoad(_: Slick, _tryCount?: number): void;
-export declare function getLeft(_: Slick, _slideIndex: number): number;
-export declare function slideHandler(_: Slick, _index: number, _sync?: boolean, _dontAnimate?: boolean): void;

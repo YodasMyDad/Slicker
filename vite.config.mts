@@ -19,6 +19,7 @@ export default defineConfig({
       }
     },
     outDir: '.',
+    emptyOutDir: false,
     sourcemap: true,
     minify: 'terser',
     rollupOptions: {
@@ -31,12 +32,5 @@ export default defineConfig({
   },
   server: {
     open: '/index.html'
-  },
-  css: {
-    preprocessorOptions: {
-      scss: {
-        charset: false
-      }
-    }
   }
 });

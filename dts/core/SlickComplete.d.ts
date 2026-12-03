@@ -69,6 +69,12 @@ export declare class Slick {
     htmlExpr: RegExp;
     isInitializing: boolean;
     inResponsiveRefresh: boolean;
+    rowsBuilt: boolean;
+    isFiltered: boolean;
+    animationTimer: number | null;
+    fadeOutTimer: number | null;
+    animationCancel: (() => void) | null;
+    heightAnimationCancel: (() => void) | null;
     boundAutoPlay: () => void;
     boundAutoPlayClear: () => void;
     boundAutoPlayIterator: () => void;
@@ -84,6 +90,10 @@ export declare class Slick {
     boundVisibility: () => void;
     preventDefault: (event: Event) => void;
     constructor(element: HTMLElement, settings?: Partial<SlickOptions>);
+    /**
+     * Cancel any in-flight slide/fade/height animations safely
+     */
+    clearAnimations(): void;
     init: (this: Slick, creation?: boolean) => void;
     buildRows: (this: Slick) => void;
     buildOut: (this: Slick) => void;
@@ -171,9 +181,13 @@ export declare class Slick {
     play: () => void;
     slickCurrentSlide(): number;
     getCurrent: () => number;
-    slickGetOption(option: keyof SlickOptions): string | number | boolean | HTMLElement | ((slider: any, i: number) => HTMLElement) | import("../types").ResponsiveSettings[] | null;
-    getOption: (option: keyof SlickOptions) => string | number | boolean | HTMLElement | ((slider: any, i: number) => HTMLElement) | import("../types").ResponsiveSettings[] | null;
-    getSlick(): this;
+    slickGetOption<K extends keyof SlickOptions>(option: K): SlickOptions[K];
+    slickGetOption(option: string): any;
+    getOption: {
+        <K extends keyof SlickOptions>(option: K): SlickOptions[K];
+        (option: string): any;
+    };
+    getSlick(): Slick;
     unslick(fromBreakpoint?: number): void;
     clickHandler(event: Event): void;
     orientationChange(): void;

@@ -5,6 +5,7 @@
 export type ResponsiveBreakpoint = 'window' | 'slider' | 'min';
 export type LazyLoadType = 'ondemand' | 'progressive' | 'anticipated';
 export type EasingType = 'linear' | 'swing' | 'ease' | 'ease-in' | 'ease-out' | 'ease-in-out';
+export type SlickSelector = string | HTMLElement | NodeListOf<HTMLElement> | HTMLCollection | HTMLElement[];
 export interface ResponsiveSettings {
     breakpoint: number;
     settings: Partial<SlickOptions> | 'unslick';
@@ -16,14 +17,14 @@ export interface SlickOptions {
     appendDots: HTMLElement | string;
     arrows: boolean;
     asNavFor: HTMLElement | string | null;
-    prevArrow: string | HTMLElement;
-    nextArrow: string | HTMLElement;
+    prevArrow: string | HTMLElement | null;
+    nextArrow: string | HTMLElement | null;
     autoplay: boolean;
     autoplaySpeed: number;
     centerMode: boolean;
     centerPadding: string;
     cssEase: string;
-    customPaging: (slider: any, i: number) => HTMLElement;
+    customPaging: (slider: SlickInstance, i: number) => HTMLElement | string;
     dots: boolean;
     dotsClass: string;
     draggable: boolean;
@@ -130,8 +131,8 @@ export interface SlickInstance {
     htmlExpr: RegExp;
     slickAdd(markup: string | HTMLElement, index?: number | boolean, addBefore?: boolean): void;
     addSlide(markup: string | HTMLElement, index?: number | boolean, addBefore?: boolean): void;
-    slickRemove(index: number | boolean, removeBefore?: boolean, removeAll?: boolean): boolean | void;
-    removeSlide(index: number | boolean, removeBefore?: boolean, removeAll?: boolean): boolean | void;
+    slickRemove(index?: number | boolean, removeBefore?: boolean, removeAll?: boolean): boolean | void;
+    removeSlide(index?: number | boolean, removeBefore?: boolean, removeAll?: boolean): boolean | void;
     slickFilter(filter: string | ((index: number, element: HTMLElement) => boolean)): void;
     filterSlides(filter: string | ((index: number, element: HTMLElement) => boolean)): void;
     slickUnfilter(): void;
@@ -148,10 +149,16 @@ export interface SlickInstance {
     play(): void;
     slickCurrentSlide(): number;
     getCurrent(): number;
-    slickGetOption(option: keyof SlickOptions): any;
-    getOption(option: keyof SlickOptions): any;
-    slickSetOption(option: string | Partial<SlickOptions>, value?: any, refresh?: boolean): void;
-    setOption(option: string | Partial<SlickOptions>, value?: any, refresh?: boolean): void;
+    slickGetOption<K extends keyof SlickOptions>(option: K): SlickOptions[K];
+    slickGetOption(option: string): any;
+    getOption<K extends keyof SlickOptions>(option: K): SlickOptions[K];
+    getOption(option: string): any;
+    slickSetOption<K extends keyof SlickOptions>(option: K, value: SlickOptions[K], refresh?: boolean): void;
+    slickSetOption(option: string, value: any, refresh?: boolean): void;
+    slickSetOption(options: Partial<SlickOptions>, refresh?: boolean): void;
+    setOption<K extends keyof SlickOptions>(option: K, value: SlickOptions[K], refresh?: boolean): void;
+    setOption(option: string, value: any, refresh?: boolean): void;
+    setOption(options: Partial<SlickOptions>, refresh?: boolean): void;
     getSlick(): SlickInstance;
     unslick(fromBreakpoint?: number): void;
     destroy(refresh?: boolean): void;
@@ -161,17 +168,15 @@ export interface SlickInstance {
     setPosition(): void;
     slideHandler(index: number, sync?: boolean, dontAnimate?: boolean): void;
 }
-export interface EventDetail {
-    slick: SlickInstance;
-    [key: string]: any;
-}
+export type EventDetail = [SlickInstance, ...any[]];
 export interface SlickEvent extends CustomEvent<EventDetail> {
     detail: EventDetail;
 }
 export type SlickEventHandler = (event: SlickEvent) => void;
 export type SlickConstructor = {
     new (element: HTMLElement, options?: Partial<SlickOptions>): SlickInstance;
-    init(selector: string | HTMLElement, options?: Partial<SlickOptions>): SlickInstance | SlickInstance[];
+    init(selector: HTMLElement, options?: Partial<SlickOptions>): SlickInstance;
+    init(selector: SlickSelector | null | undefined, options?: Partial<SlickOptions>): SlickInstance | SlickInstance[];
 };
 export type SlickerOptions = SlickOptions;
 export type SlickerState = SlickState;
@@ -180,3 +185,4 @@ export type SlickerInstance = SlickInstance;
 export type SlickerEvent = SlickEvent;
 export type SlickerEventHandler = SlickEventHandler;
 export type SlickerConstructor = SlickConstructor;
+export type SlickerSelector = SlickSelector;

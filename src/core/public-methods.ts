@@ -5,6 +5,7 @@
 
 import type { Slick } from './SlickComplete';
 import type { SlickOptions } from '../types';
+import { createInitialState, sanitizeOptions } from './defaults';
 import * as DOM from '../utils/dom';
 import { EventManager } from '../modules/events';
 
@@ -12,32 +13,44 @@ import { EventManager } from '../modules/events';
  * Add slide
  */
 export function slickAdd(
-  this: Slick, 
-  markup: string | HTMLElement, 
-  index?: number | boolean, 
+  this: Slick,
+  markup: string | HTMLElement,
+  index?: number | boolean,
   addBefore?: boolean
 ): void {
   const _ = this;
-  
+
+  if (_.unslicked || !_.$slideTrack) return;
+
   if (typeof index === 'boolean') {
     addBefore = index;
     index = undefined;
-  } else if (typeof index === 'number' && (index < 0 || index >= _.slideCount!)) {
+  } else if (
+    typeof index === 'number' &&
+    (index < 0 || (index >= _.slideCount! && !(index === 0 && _.slideCount === 0)))
+  ) {
     return;
   }
-  
+
   _.unload();
-  
+
   let newSlide: HTMLElement;
   if (typeof markup === 'string') {
     newSlide = DOM.createElementFromHTML(markup);
   } else {
     newSlide = markup;
   }
-  
+
+  if (!newSlide) {
+    _.reinit();
+    return;
+  }
+
+  DOM.setData(newSlide, 'originalStyling', newSlide.getAttribute('style') || '');
+
   if (typeof index === 'number') {
     if (index === 0 && _.$slides.length === 0) {
-      DOM.append(_.$slideTrack!, newSlide);
+      DOM.append(_.$slideTrack, newSlide);
     } else if (addBefore) {
       DOM.insertBefore(newSlide, _.$slides[index]);
     } else {
@@ -45,25 +58,29 @@ export function slickAdd(
     }
   } else {
     if (addBefore === true) {
-      DOM.prepend(_.$slideTrack!, newSlide);
+      DOM.prepend(_.$slideTrack, newSlide);
     } else {
-      DOM.append(_.$slideTrack!, newSlide);
+      DOM.append(_.$slideTrack, newSlide);
     }
   }
-  
-  const slideSelector = _.options.slide || ':scope > *';
-  _.$slides = DOM.find(_.$slideTrack!, slideSelector);
-  
+
+  _.$slides = DOM.children(_.$slideTrack, _.options.slide || undefined);
+
   // Detach and reappend to reset order
   _.$slides.forEach(slide => DOM.detach(slide));
   _.$slides.forEach(slide => DOM.append(_.$slideTrack!, slide));
-  
+
   // Reset data attributes
   _.$slides.forEach((slide, idx) => {
     DOM.setAttributes(slide, { 'data-slick-index': String(idx) });
   });
-  
-  _.$slidesCache = _.$slides;
+
+  if (_.isFiltered && _.$slidesCache) {
+    _.$slidesCache = [..._.$slidesCache, newSlide];
+  } else {
+    _.$slidesCache = _.$slides;
+  }
+
   _.reinit();
 }
 
@@ -72,42 +89,58 @@ export function slickAdd(
  */
 export function slickRemove(
   this: Slick,
-  index: number | boolean,
+  index?: number | boolean,
   removeBefore?: boolean,
   removeAll?: boolean
 ): boolean | void {
   const _ = this;
-  
+
+  if (_.unslicked || !_.$slideTrack) return false;
+
   if (typeof index === 'boolean') {
     removeBefore = index;
+    index = removeBefore === true ? 0 : _.slideCount! - 1;
+  } else if (index === undefined) {
     index = removeBefore === true ? 0 : _.slideCount! - 1;
   } else {
     index = removeBefore === true ? --index : index;
   }
-  
+
   if (_.slideCount! < 1 || index < 0 || index > _.slideCount! - 1) {
     return false;
   }
-  
+
   _.unload();
-  
+
   if (removeAll === true) {
     _.$slides.forEach(slide => DOM.remove(slide));
+    if (_.isFiltered) {
+      _.$slidesCache = [];
+    }
   } else {
-    const slideSelector = _.options.slide || ':scope > *';
-    const slides = DOM.find(_.$slideTrack!, slideSelector);
-    if (slides[index]) {
-      DOM.remove(slides[index]);
+    const slides = DOM.children(_.$slideTrack, _.options.slide || undefined);
+    const removed = slides[index];
+    if (removed) {
+      DOM.remove(removed);
+      if (_.isFiltered && _.$slidesCache) {
+        _.$slidesCache = _.$slidesCache.filter(s => s !== removed);
+      }
     }
   }
-  
-  const slideSelector = _.options.slide || ':scope > *';
-  _.$slides = DOM.find(_.$slideTrack!, slideSelector);
-  
+
+  _.$slides = DOM.children(_.$slideTrack, _.options.slide || undefined);
+
   _.$slides.forEach(slide => DOM.detach(slide));
   _.$slides.forEach(slide => DOM.append(_.$slideTrack!, slide));
-  
-  _.$slidesCache = _.$slides;
+
+  _.$slides.forEach((slide, idx) => {
+    DOM.setAttributes(slide, { 'data-slick-index': String(idx) });
+  });
+
+  if (!_.isFiltered) {
+    _.$slidesCache = _.$slides;
+  }
+
   _.reinit();
 }
 
@@ -119,25 +152,37 @@ export function slickFilter(
   filter: string | ((index: number, element: HTMLElement) => boolean)
 ): void {
   const _ = this;
-  
-  if (filter !== null) {
-    _.$slidesCache = _.$slides;
-    _.unload();
-    
-    const slideSelector = _.options.slide || ':scope > *';
-    const slides = DOM.find(_.$slideTrack!, slideSelector);
-    slides.forEach(slide => DOM.detach(slide));
-    
-    let filteredSlides: HTMLElement[];
-    if (typeof filter === 'string') {
-      filteredSlides = _.$slidesCache!.filter(slide => slide.matches(filter));
-    } else {
-      filteredSlides = _.$slidesCache!.filter((slide, index) => filter(index, slide));
-    }
-    
-    filteredSlides.forEach(slide => DOM.append(_.$slideTrack!, slide));
-    _.reinit();
+
+  if (_.unslicked || !_.$slideTrack || filter == null) {
+    return;
   }
+
+  // Only capture the full unfiltered slide list on first filter so consecutive filters don't lose slides
+  if (!_.isFiltered) {
+    _.$slidesCache = [..._.$slides];
+    _.isFiltered = true;
+  }
+
+  _.unload();
+
+  const slides = DOM.children(_.$slideTrack, _.options.slide || undefined);
+  slides.forEach(slide => DOM.detach(slide));
+
+  const sourceSlides = _.$slidesCache || [];
+  let filteredSlides: HTMLElement[];
+  if (typeof filter === 'string') {
+    filteredSlides = sourceSlides.filter(slide => slide.matches(filter));
+  } else {
+    filteredSlides = sourceSlides.filter((slide, index) => filter(index, slide));
+  }
+
+  filteredSlides.forEach((slide, idx) => {
+    DOM.setAttributes(slide, { 'data-slick-index': String(idx) });
+    DOM.append(_.$slideTrack!, slide);
+  });
+
+  _.currentSlide = 0;
+  _.reinit();
 }
 
 /**
@@ -145,21 +190,32 @@ export function slickFilter(
  */
 export function slickUnfilter(this: Slick): void {
   const _ = this;
-  
+
+  if (_.unslicked || !_.$slideTrack) return;
+
   if (_.$slidesCache !== null) {
     _.unload();
-    
-    const slideSelector = _.options.slide || ':scope > *';
-    const slides = DOM.find(_.$slideTrack!, slideSelector);
+
+    const slides = DOM.children(_.$slideTrack, _.options.slide || undefined);
     slides.forEach(slide => DOM.detach(slide));
-    
-    _.$slidesCache.forEach(slide => DOM.append(_.$slideTrack!, slide));
+
+    _.$slidesCache.forEach((slide, idx) => {
+      DOM.setAttributes(slide, { 'data-slick-index': String(idx) });
+      DOM.append(_.$slideTrack!, slide);
+    });
+
+    _.isFiltered = false;
+    _.$slidesCache = null;
     _.reinit();
   }
 }
 
 /**
  * Set option
+ * Supports:
+ *  - slickSetOption('speed', 300, true)
+ *  - slickSetOption('responsive', [...], true)
+ *  - slickSetOption({ dots: false, arrows: true }, true)
  */
 export function slickSetOption(
   this: Slick,
@@ -168,11 +224,12 @@ export function slickSetOption(
   refresh = false
 ): void {
   const _ = this;
-  
+
   let type: 'single' | 'multiple' | 'responsive' | null = null;
-  
+
   if (typeof option === 'object' && option !== null) {
     type = 'multiple';
+    refresh = Boolean(value);
   } else if (typeof option === 'string') {
     if (option === 'responsive' && Array.isArray(value)) {
       type = 'responsive';
@@ -180,12 +237,17 @@ export function slickSetOption(
       type = 'single';
     }
   }
-  
+
+  const prevRows = _.options.rows;
+  const prevSlidesPerRow = _.options.slidesPerRow;
+
   if (type === 'single') {
     (_.options as any)[option as string] = value;
+    (_.originalSettings as any)[option as string] = value;
   } else if (type === 'multiple') {
     Object.entries(option as Partial<SlickOptions>).forEach(([opt, val]) => {
       (_.options as any)[opt] = val;
+      (_.originalSettings as any)[opt] = val;
     });
   } else if (type === 'responsive') {
     for (const item of value) {
@@ -193,7 +255,7 @@ export function slickSetOption(
         _.options.responsive = [item];
       } else {
         let l = _.options.responsive.length - 1;
-        
+
         // Remove duplicates
         while (l >= 0) {
           if (_.options.responsive[l].breakpoint === item.breakpoint) {
@@ -201,43 +263,101 @@ export function slickSetOption(
           }
           l--;
         }
-        
+
         _.options.responsive.push(item);
       }
     }
+    _.originalSettings.responsive = _.options.responsive ? [..._.options.responsive] : null;
   }
-  
-  if (refresh) {
-    _.unload();
-    _.reinit();
+
+  sanitizeOptions(_.options);
+  sanitizeOptions(_.originalSettings);
+
+  if (refresh && !_.unslicked) {
+    if (_.options.rows !== prevRows || _.options.slidesPerRow !== prevSlidesPerRow) {
+      _.refresh();
+    } else {
+      _.unload();
+      _.reinit();
+    }
   }
 }
 
 /**
- * Unload slider
+ * Unload slider (prepares for reinit without detaching $list / $slideTrack)
  */
 export function unload(this: Slick): void {
   const _ = this;
-  
+
+  _.clearAnimations();
+  _.autoPlayClear();
+  _.animating = false;
+
   const clonedSlides = DOM.find(_.$slider, '.slick-cloned');
   clonedSlides.forEach(slide => DOM.remove(slide));
-  
+
   if (_.$dots) {
+    EventManager.off(_.$dots, 'click.slick keydown.slick mouseenter.slick mouseleave.slick');
+    DOM.find(_.$dots, 'li').forEach(li => {
+      EventManager.off(li, 'mouseenter.slick mouseleave.slick');
+    });
     DOM.remove(_.$dots);
+    _.$dots = null;
   }
-  
-  if (_.$prevArrow && DOM.isHTML(String(_.options.prevArrow))) {
-    DOM.remove(_.$prevArrow);
+  DOM.removeClass(_.$slider, 'slick-dotted');
+
+  if (_.$prevArrow) {
+    EventManager.off(_.$prevArrow, 'click.slick keydown.slick');
+    if (
+      DOM.getData(_.$prevArrow, 'slickCreatedArrow') === true ||
+      (typeof _.options.prevArrow === 'string' && DOM.isHTML(_.options.prevArrow))
+    ) {
+      DOM.remove(_.$prevArrow);
+      _.$prevArrow = null;
+    }
   }
-  
-  if (_.$nextArrow && DOM.isHTML(String(_.options.nextArrow))) {
-    DOM.remove(_.$nextArrow);
+
+  if (_.$nextArrow) {
+    EventManager.off(_.$nextArrow, 'click.slick keydown.slick');
+    if (
+      DOM.getData(_.$nextArrow, 'slickCreatedArrow') === true ||
+      (typeof _.options.nextArrow === 'string' && DOM.isHTML(_.options.nextArrow))
+    ) {
+      DOM.remove(_.$nextArrow);
+      _.$nextArrow = null;
+    }
   }
-  
+
+  if (_.$slideTrack) {
+    EventManager.off(_.$slideTrack, 'click.slick');
+    DOM.setCSS(_.$slideTrack, {
+      transform: '',
+      left: '',
+      top: '',
+      width: '',
+      height: '',
+      transition: ''
+    });
+  }
+
+  if (_.$list) {
+    DOM.setCSS(_.$list, {
+      padding: '',
+      height: '',
+      transition: ''
+    });
+  }
+
   _.$slides.forEach(slide => {
-    DOM.removeClass(slide, 'slick-slide', 'slick-active', 'slick-visible', 'slick-current');
+    DOM.removeClass(slide, 'slick-slide', 'slick-active', 'slick-center', 'slick-visible', 'slick-current');
     DOM.setAttributes(slide, { 'aria-hidden': 'true' });
-    DOM.setCSS(slide, { width: '' });
+
+    const originalStyling = DOM.getData(slide, 'originalStyling');
+    if (originalStyling) {
+      slide.setAttribute('style', originalStyling);
+    } else {
+      slide.removeAttribute('style');
+    }
   });
 }
 
@@ -246,43 +366,76 @@ export function unload(this: Slick): void {
  */
 export function destroy(this: Slick, refresh?: boolean): void {
   const _ = this;
-  
+
+  if (_.unslicked) {
+    return;
+  }
+
+  _.clearAnimations();
   _.autoPlayClear();
+
+  if (_.windowTimer !== null) {
+    clearTimeout(_.windowTimer);
+    _.windowTimer = null;
+  }
+
   _.touchObject = {};
   _.cleanUpEvents();
-  
+
   const clonedSlides = DOM.find(_.$slider, '.slick-cloned');
   clonedSlides.forEach(slide => DOM.remove(slide));
-  
+
   if (_.$dots) {
     DOM.remove(_.$dots);
+    _.$dots = null;
   }
-  
-  if (_.$prevArrow && _.$prevArrow.parentNode) {
+
+  if (_.$prevArrow) {
     DOM.removeClass(_.$prevArrow, 'slick-disabled', 'slick-arrow', 'slick-hidden');
     DOM.removeAttributes(_.$prevArrow, 'aria-hidden', 'aria-disabled', 'tabindex');
     DOM.setCSS(_.$prevArrow, { display: '' });
-    
-    if (DOM.isHTML(String(_.options.prevArrow))) {
+
+    if (
+      DOM.getData(_.$prevArrow, 'slickCreatedArrow') === true ||
+      (typeof _.options.prevArrow === 'string' && DOM.isHTML(_.options.prevArrow))
+    ) {
       DOM.remove(_.$prevArrow);
     }
+    _.$prevArrow = null;
   }
-  
-  if (_.$nextArrow && _.$nextArrow.parentNode) {
+
+  if (_.$nextArrow) {
     DOM.removeClass(_.$nextArrow, 'slick-disabled', 'slick-arrow', 'slick-hidden');
     DOM.removeAttributes(_.$nextArrow, 'aria-hidden', 'aria-disabled', 'tabindex');
     DOM.setCSS(_.$nextArrow, { display: '' });
-    
-    if (DOM.isHTML(String(_.options.nextArrow))) {
+
+    if (
+      DOM.getData(_.$nextArrow, 'slickCreatedArrow') === true ||
+      (typeof _.options.nextArrow === 'string' && DOM.isHTML(_.options.nextArrow))
+    ) {
       DOM.remove(_.$nextArrow);
     }
+    _.$nextArrow = null;
   }
-  
+
   if (_.$slides) {
+    const idPrefix = `slick-slide-${_.instanceUid}-`;
+
     _.$slides.forEach(slide => {
       DOM.removeClass(slide, 'slick-slide', 'slick-active', 'slick-center', 'slick-visible', 'slick-current');
-      DOM.removeAttributes(slide, 'aria-hidden', 'data-slick-index');
-      
+      DOM.removeAttributes(slide, 'aria-hidden', 'data-slick-index', 'tabindex', 'role', 'aria-describedby');
+
+      if (slide.id && slide.id.startsWith(idPrefix)) {
+        slide.removeAttribute('id');
+      }
+
+      const interactiveElements = DOM.find(slide, 'a, input, button, select');
+      interactiveElements.forEach(el => {
+        if (el.getAttribute('tabindex') === '-1' || el.getAttribute('tabindex') === '0') {
+          el.removeAttribute('tabindex');
+        }
+      });
+
       const originalStyling = DOM.getData(slide, 'originalStyling');
       if (originalStyling) {
         slide.setAttribute('style', originalStyling);
@@ -290,23 +443,37 @@ export function destroy(this: Slick, refresh?: boolean): void {
         slide.removeAttribute('style');
       }
     });
-    
-    const slideSelector = _.options.slide || ':scope > *';
-    const slides = DOM.find(_.$slideTrack!, slideSelector);
-    slides.forEach(slide => DOM.detach(slide));
-    
-    if (_.$slideTrack) DOM.detach(_.$slideTrack);
-    if (_.$list) DOM.detach(_.$list);
-    
-    _.$slides.forEach(slide => DOM.append(_.$slider, slide));
+
+    if (_.$slideTrack) {
+      const slides = DOM.children(_.$slideTrack, _.options.slide || undefined);
+      slides.forEach(slide => DOM.detach(slide));
+      DOM.detach(_.$slideTrack);
+      _.$slideTrack = null;
+    }
+
+    if (_.$list) {
+      DOM.detach(_.$list);
+      _.$list = null;
+    }
+
+    // Restore original unfiltered slides if filtered, otherwise current slides
+    const slidesToRestore = _.isFiltered && _.$slidesCache ? _.$slidesCache : _.$slides;
+    slidesToRestore.forEach(slide => DOM.append(_.$slider, slide));
   }
-  
+
   _.cleanUpRows();
-  
-  DOM.removeClass(_.$slider, 'slick-slider', 'slick-initialized', 'slick-dotted');
+
+  DOM.removeClass(_.$slider, 'slick-slider', 'slick-initialized', 'slick-dotted', 'slick-vertical', 'slick-loading');
   _.unslicked = true;
-  
+  _.isFiltered = false;
+
   if (!refresh) {
+    if ((_.$slider as any).slicker === _) {
+      delete (_.$slider as any).slicker;
+    }
+    if ((_.$slider as any).slick === _) {
+      delete (_.$slider as any).slick;
+    }
     EventManager.trigger(_.$slider, 'destroy', [_]);
   }
 }
@@ -316,21 +483,25 @@ export function destroy(this: Slick, refresh?: boolean): void {
  */
 export function cleanUpRows(this: Slick): void {
   const _ = this;
-  
-  // Only unwrap if multi-row/grid markup was created.
-  if (!(_.options.rows > 1 || _.options.slidesPerRow > 1)) {
+
+  // Only unwrap if multi-row/grid markup was actually built
+  if (!_.rowsBuilt) {
     return;
   }
 
-  if (_.options.rows > 0) {
-    const originalSlides = DOM.find(_.$slider, 'div > div > div');
-    originalSlides.forEach(slide => {
+  const originalSlides = DOM.find(_.$slider, ':scope > div > div > *');
+  originalSlides.forEach(slide => {
+    const originalRowStyling = DOM.getData(slide, 'originalRowStyling');
+    if (originalRowStyling) {
+      slide.setAttribute('style', originalRowStyling);
+    } else {
       slide.removeAttribute('style');
-    });
-    
-    DOM.empty(_.$slider);
-    originalSlides.forEach(slide => DOM.append(_.$slider, slide));
-  }
+    }
+  });
+
+  DOM.empty(_.$slider);
+  originalSlides.forEach(slide => DOM.append(_.$slider, slide));
+  _.rowsBuilt = false;
 }
 
 /**
@@ -338,35 +509,24 @@ export function cleanUpRows(this: Slick): void {
  */
 export function cleanUpEvents(this: Slick): void {
   const _ = this;
-  
-  if (_.options.dots && _.$dots !== null) {
-    EventManager.off(_.$dots, 'click.slick');
-    EventManager.off(_.$dots, 'mouseenter.slick');
-    EventManager.off(_.$dots, 'mouseleave.slick');
-    
-    if (_.options.accessibility === true) {
-      EventManager.off(_.$dots, 'keydown.slick');
-    }
+
+  if (_.$dots !== null) {
+    EventManager.off(_.$dots, 'click.slick mouseenter.slick mouseleave.slick keydown.slick');
+    DOM.find(_.$dots, 'li').forEach(li => {
+      EventManager.off(li, 'mouseenter.slick mouseleave.slick');
+    });
   }
-  
+
   EventManager.off(_.$slider, 'focusin.slick focusout.slick');
-  
-  if (_.options.arrows === true && _.slideCount! > _.options.slidesToShow) {
-    if (_.$prevArrow) {
-      EventManager.off(_.$prevArrow, 'click.slick');
-      if (_.options.accessibility === true) {
-        EventManager.off(_.$prevArrow, 'keydown.slick');
-      }
-    }
-    
-    if (_.$nextArrow) {
-      EventManager.off(_.$nextArrow, 'click.slick');
-      if (_.options.accessibility === true) {
-        EventManager.off(_.$nextArrow, 'keydown.slick');
-      }
-    }
+
+  if (_.$prevArrow) {
+    EventManager.off(_.$prevArrow, 'click.slick keydown.slick');
   }
-  
+
+  if (_.$nextArrow) {
+    EventManager.off(_.$nextArrow, 'click.slick keydown.slick');
+  }
+
   if (_.$list) {
     EventManager.off(_.$list, 'touchstart.slick mousedown.slick');
     EventManager.off(_.$list, 'touchmove.slick mousemove.slick');
@@ -375,28 +535,21 @@ export function cleanUpEvents(this: Slick): void {
     EventManager.off(_.$list, 'click.slick');
     EventManager.off(_.$list, 'mouseenter.slick');
     EventManager.off(_.$list, 'mouseleave.slick');
-    
-    if (_.options.accessibility === true) {
-      EventManager.off(_.$list, 'keydown.slick');
-    }
+    EventManager.off(_.$list, 'keydown.slick');
   }
-  
-  if (_.options.focusOnSelect === true) {
-    const trackChildren = DOM.children(_.$slideTrack!);
-    trackChildren.forEach(child => {
-      EventManager.off(child, 'click.slick');
+
+  if (_.$slideTrack) {
+    EventManager.off(_.$slideTrack, 'click.slick');
+    const draggableElements = DOM.find(_.$slideTrack, ':not([draggable="true"])');
+    draggableElements.forEach(el => {
+      el.removeEventListener('dragstart', _.preventDefault);
     });
   }
-  
-  EventManager.off(document, _.visibilityChange);
+
+  EventManager.off(document, `${_.visibilityChange}.slick.slick-${_.instanceUid}`);
   EventManager.off(window, `orientationchange.slick.slick-${_.instanceUid}`);
   EventManager.off(window, `resize.slick.slick-${_.instanceUid}`);
   EventManager.off(window, `load.slick.slick-${_.instanceUid}`);
-  
-  const draggableElements = DOM.find(_.$slideTrack!, ':not([draggable="true"])');
-  draggableElements.forEach(el => {
-    el.removeEventListener('dragstart', _.preventDefault);
-  });
 }
 
 /**
@@ -404,21 +557,41 @@ export function cleanUpEvents(this: Slick): void {
  */
 export function reinit(this: Slick): void {
   const _ = this;
-  
-  const slideSelector = _.options.slide || ':scope > *';
-  _.$slides = DOM.find(_.$slideTrack!, slideSelector);
-  _.$slides.forEach(slide => DOM.addClass(slide, 'slick-slide'));
-  
+
+  if (_.unslicked || !_.$slideTrack) return;
+
+  _.animating = false;
+  _.$slides = DOM.children(_.$slideTrack, _.options.slide || undefined);
+  _.$slides.forEach((slide, idx) => {
+    DOM.addClass(slide, 'slick-slide');
+    DOM.setAttributes(slide, { 'data-slick-index': String(idx) });
+  });
+
   _.slideCount = _.$slides.length;
-  
-  if (_.currentSlide >= _.slideCount && _.currentSlide !== 0) {
-    _.currentSlide = _.currentSlide - _.options.slidesToScroll;
-  }
-  
-  if (_.slideCount <= _.options.slidesToShow) {
+
+  if (_.slideCount === 0 || _.slideCount <= _.options.slidesToShow) {
+    _.currentSlide = 0;
+  } else if (_.currentSlide >= _.slideCount) {
+    _.currentSlide = Math.max(0, _.currentSlide - _.options.slidesToScroll);
+    if (_.currentSlide >= _.slideCount) {
+      _.currentSlide = _.slideCount - 1;
+    }
+  } else if (_.currentSlide < 0) {
     _.currentSlide = 0;
   }
-  
+
+  if (_.options.centerMode === true || _.options.swipeToSlide === true) {
+    _.options.slidesToScroll = 1;
+  }
+
+  if (_.$list) {
+    if (_.options.draggable === true) {
+      DOM.addClass(_.$list, 'draggable');
+    } else {
+      DOM.removeClass(_.$list, 'draggable');
+    }
+  }
+
   _.registerBreakpoints();
   _.setProps();
   _.setupInfinite();
@@ -431,21 +604,27 @@ export function reinit(this: Slick): void {
   _.cleanUpSlideEvents();
   _.initSlideEvents();
   _.checkResponsive(false, true);
-  
-  if (_.options.focusOnSelect === true) {
-    const trackChildren = DOM.children(_.$slideTrack!);
-    trackChildren.forEach(child => {
-      EventManager.on(child, 'click.slick', _.boundSelectHandler);
+
+  if (_.unslicked) return;
+
+  if (_.options.focusOnSelect === true && _.$slideTrack) {
+    EventManager.off(_.$slideTrack, 'click.slick');
+    EventManager.delegate(_.$slideTrack, 'click.slick', '.slick-slide', (event) => {
+      _.boundSelectHandler(event);
     });
   }
-  
+
   _.setSlideClasses(typeof _.currentSlide === 'number' ? _.currentSlide : 0);
   _.setPosition();
   _.focusHandler();
-  
+
+  if (_.options.accessibility === true) {
+    _.initADA();
+  }
+
   _.paused = !_.options.autoplay;
   _.autoPlay();
-  
+
   EventManager.trigger(_.$slider, 'reInit', [_]);
 }
 
@@ -454,7 +633,7 @@ export function reinit(this: Slick): void {
  */
 export function cleanUpSlideEvents(this: Slick): void {
   const _ = this;
-  
+
   if (_.$list) {
     EventManager.off(_.$list, 'mouseenter.slick');
     EventManager.off(_.$list, 'mouseleave.slick');
@@ -466,12 +645,12 @@ export function cleanUpSlideEvents(this: Slick): void {
  */
 export function initSlideEvents(this: Slick): void {
   const _ = this;
-  
+
   if (_.options.pauseOnHover && _.$list) {
     EventManager.on(_.$list, 'mouseenter.slick', () => {
       _.interrupt(true);
     });
-    
+
     EventManager.on(_.$list, 'mouseleave.slick', () => {
       _.interrupt(false);
     });
@@ -483,32 +662,35 @@ export function initSlideEvents(this: Slick): void {
  */
 export function refresh(this: Slick, initializing?: boolean): void {
   const _ = this;
-  
-  const lastVisibleIndex = _.slideCount! - _.options.slidesToShow;
-  
+
+  const lastVisibleIndex = Math.max(0, _.slideCount! - _.options.slidesToShow);
+
   // In non-infinite sliders, don't go past the last visible index
   if (!_.options.infinite && _.currentSlide > lastVisibleIndex) {
     _.currentSlide = lastVisibleIndex;
   }
-  
+
   // If less slides than to show, go to start
   if (_.slideCount! <= _.options.slidesToShow) {
     _.currentSlide = 0;
   }
-  
+
   const currentSlide = _.currentSlide;
   _.destroy(true);
-  
-  Object.assign(_, { currentSlide });
+
+  Object.assign(_, createInitialState(), { currentSlide });
   _.init();
-  
-  if (!initializing) {
-    (_.changeSlide as any)({
-      data: {
-        message: 'index',
-        index: currentSlide
-      }
-    }, false);
+
+  if (!initializing && !_.unslicked) {
+    (_.changeSlide as any)(
+      {
+        data: {
+          message: 'index',
+          index: currentSlide
+        }
+      },
+      true
+    );
   }
 }
 
@@ -518,4 +700,3 @@ export function refresh(this: Slick, initializing?: boolean): void {
 export function preventDefault(event: Event): void {
   event.preventDefault();
 }
-

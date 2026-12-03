@@ -10,22 +10,32 @@ import type { Slick } from '../core/SlickComplete';
  */
 export function keyHandler(this: Slick, event: KeyboardEvent): void {
   const _ = this;
-  
-  const target = event.target as HTMLElement;
-  
-  // Don't slide if cursor is inside form fields and arrow keys are pressed
-  if (target.tagName.match('TEXTAREA|INPUT|SELECT')) {
+
+  if (_.unslicked || _.options.accessibility !== true) {
     return;
   }
-  
-  if (event.keyCode === 37 && _.options.accessibility === true) {
+
+  const target = event.target as HTMLElement | null;
+
+  // Don't slide if cursor is inside form fields or editable elements
+  if (
+    target &&
+    ((target.tagName && /^(TEXTAREA|INPUT|SELECT)$/.test(target.tagName)) ||
+      target.isContentEditable)
+  ) {
+    return;
+  }
+
+  const isLeft = event.key === 'ArrowLeft' || event.keyCode === 37;
+  const isRight = event.key === 'ArrowRight' || event.keyCode === 39;
+
+  if (isLeft) {
     const message = _.options.rtl === true ? 'next' : 'previous';
     (event as any).data = { message };
     _.changeSlide(event, false);
-  } else if (event.keyCode === 39 && _.options.accessibility === true) {
+  } else if (isRight) {
     const message = _.options.rtl === true ? 'previous' : 'next';
     (event as any).data = { message };
     _.changeSlide(event, false);
   }
 }
-

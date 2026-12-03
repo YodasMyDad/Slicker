@@ -10,22 +10,14 @@
 // Variables (customizable)
 // -----------------------------------------------------------------------------
 
-// Slick icon entity codes outputs the following
-// "\2190" outputs ascii character "←"
-// "\2192" outputs ascii character "→"
-// "\2022" outputs ascii character "•"
-
-$slick-font-path: "../slick/fonts/" !default;
+$slick-font-path: "./slick/fonts/" !default;
 $slick-font-family: "slick" !default;
-$slick-loader-path: "../slick/" !default;
-$slick-arrow-color: white !default;
-$slick-dot-color: black !default;
+$slick-loader-path: "./slick/" !default;
+$slick-arrow-color: #333 !default;
+$slick-dot-color: #1c1f2b !default;
 $slick-dot-color-active: $slick-dot-color !default;
-$slick-prev-character: "←" !default;
-$slick-next-character: "→" !default;
-$slick-dot-character: "•" !default;
-$slick-dot-size: 6px !default;
-$slick-opacity-default: 0.75 !default;
+$slick-dot-size: 8px !default;
+$slick-opacity-default: 0.85 !default;
 $slick-opacity-on-hover: 1 !default;
 $slick-opacity-not-active: 0.25 !default;
 
@@ -57,10 +49,10 @@ $slick-opacity-not-active: 0.25 !default;
     position: relative;
     display: block;
     box-sizing: border-box;
+    isolation: isolate;
     -webkit-touch-callout: none;
-    -webkit-user-select: none;
+    -webkit-user-select: text;
     user-select: text;
-    -ms-touch-action: pan-y;
     touch-action: pan-y;
     -webkit-tap-highlight-color: transparent;
 }
@@ -77,8 +69,8 @@ $slick-opacity-not-active: 0.25 !default;
     }
 
     &.draggable {
-        cursor: pointer;
         cursor: grab;
+        -webkit-user-select: none;
         user-select: none;
     }
 
@@ -90,9 +82,6 @@ $slick-opacity-not-active: 0.25 !default;
 .slick-slider .slick-track,
 .slick-slider .slick-list {
     -webkit-transform: translate3d(0, 0, 0);
-    -moz-transform: translate3d(0, 0, 0);
-    -ms-transform: translate3d(0, 0, 0);
-    -o-transform: translate3d(0, 0, 0);
     transform: translate3d(0, 0, 0);
 }
 
@@ -120,6 +109,7 @@ $slick-opacity-not-active: 0.25 !default;
 }
 
 .slick-slide {
+    box-sizing: border-box;
     float: left;
     height: 100%;
     min-height: 1px;
@@ -172,22 +162,6 @@ $slick-opacity-not-active: 0.25 !default;
     }
 }
 
-/* Icons */
-
-@if $slick-font-family == "slick" {
-    @font-face {
-        font-family: "slick";
-        src: slick-font-url("slick.eot");
-        src: slick-font-url("slick.eot?#iefix") format("embedded-opentype"),
-             slick-font-url("slick.woff2") format("woff2"),
-             slick-font-url("slick.woff") format("woff"),
-             slick-font-url("slick.ttf") format("truetype");
-        font-weight: normal;
-        font-style: normal;
-        font-display: swap;
-    }
-}
-
 /* Arrows */
 
 .slick-prev,
@@ -205,17 +179,17 @@ $slick-opacity-not-active: 0.25 !default;
     color: transparent;
     top: 50%;
     -webkit-transform: translate(0, -50%);
-    -ms-transform: translate(0, -50%);
     transform: translate(0, -50%);
     padding: 0;
     border: none;
     outline: none;
-    z-index: 100;
+    z-index: 10;
     border-radius: 50%;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
-    transition: transform 0.2s ease, box-shadow 0.2s ease;
+    transition: transform 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
 
-    &:hover, &:focus {
+    &:hover,
+    &:focus {
         outline: none;
         background: #fff;
         color: transparent;
@@ -226,22 +200,27 @@ $slick-opacity-not-active: 0.25 !default;
         }
     }
 
+    &:focus-visible {
+        box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.45), 0 4px 12px rgba(0, 0, 0, 0.2);
+    }
+
     &.slick-disabled {
-        opacity: 0.5;
+        opacity: 0.45;
         cursor: default;
-        &:hover {
+        &:hover,
+        &:focus {
             transform: translate(0, -50%);
             box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
         }
     }
 
     &:before {
-        content: '';
+        content: "";
         display: block;
         width: 10px;
         height: 10px;
-        border-right: 2px solid #333;
-        border-bottom: 2px solid #333;
+        border-right: 2px solid $slick-arrow-color;
+        border-bottom: 2px solid $slick-arrow-color;
         opacity: 1;
     }
 }
@@ -301,50 +280,54 @@ $slick-opacity-not-active: 0.25 !default;
         display: inline-block;
         height: 20px;
         width: 20px;
-        margin: 0 5px;
+        margin: 0 4px;
         padding: 0;
         cursor: pointer;
 
         button {
             border: 0;
             background: transparent;
-            display: block;
+            display: flex;
+            align-items: center;
+            justify-content: center;
             height: 20px;
             width: 20px;
             outline: none;
             line-height: 0px;
             font-size: 0px;
             color: transparent;
-            padding: 5px;
+            padding: 0;
             cursor: pointer;
+            border-radius: 50%;
 
-            &:hover, &:focus {
+            &:hover,
+            &:focus {
                 outline: none;
                 &:before {
                     opacity: $slick-opacity-on-hover;
                 }
             }
 
+            &:focus-visible {
+                box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.5);
+            }
+
             &:before {
-                position: absolute;
-                top: 0;
-                left: 0;
-                content: "•";
-                width: 20px;
-                height: 20px;
-                font-family: $slick-font-family;
-                font-size: $slick-dot-size;
-                line-height: 20px;
-                text-align: center;
-                color: $slick-dot-color;
+                content: "";
+                display: block;
+                width: $slick-dot-size;
+                height: $slick-dot-size;
+                border-radius: 50%;
+                background-color: $slick-dot-color;
                 opacity: $slick-opacity-not-active;
+                transition: opacity 0.2s ease, transform 0.2s ease;
             }
         }
 
         &.slick-active button:before {
-            color: $slick-dot-color-active;
+            background-color: $slick-dot-color-active;
             opacity: $slick-opacity-default;
+            transform: scale(1.15);
         }
     }
 }
-

@@ -451,12 +451,14 @@ var lazy = Slicker.init('.lazy-load', {
 var slideIndex = 1;
 document.querySelector('.js-add-slide').addEventListener('click', function() {
   slideIndex++;
-  addRemove.slickAdd('<div class="slide">' + slideIndex + '</div>');
+  addRemove.slickAdd('&lt;div class="slide"&gt;' + slideIndex + '&lt;/div&gt;');
 });
 
 document.querySelector('.js-remove-slide').addEventListener('click', function() {
-  addRemove.slickRemove(slideIndex - 1);
-  if (slideIndex > 1) slideIndex--;
+  if (slideIndex > 0) {
+    addRemove.slickRemove(slideIndex - 1);
+    slideIndex--;
+  }
 });</code></pre>
     </section>
 
@@ -547,7 +549,7 @@ instance.unslick();</code></pre>
     </section>
   </main>
 
-  <footer>CDN: <code>&lt;script src="https://cdn.jsdelivr.net/npm/@yodasmydad/slicker@1.0.0/slicker.js"&gt;&lt;/script&gt;</code></footer>
+  <footer>CDN: <code>&lt;script src="https://cdn.jsdelivr.net/npm/@yodasmydad/slicker@1.1.0/slicker.js"&gt;&lt;/script&gt;</code></footer>
 
   <script src="slicker.js"></script>
   <script>
@@ -663,8 +665,10 @@ instance.unslick();</code></pre>
         addRemove.slickAdd('<div class="slide">' + slideIndex + '</div>');
       });
       document.querySelector('.js-remove-slide').addEventListener('click', function() {
-        addRemove.slickRemove(slideIndex - 1);
-        if (slideIndex > 1) slideIndex--;
+        if (slideIndex > 0) {
+          addRemove.slickRemove(slideIndex - 1);
+          slideIndex--;
+        }
       });
 
       // Filtering

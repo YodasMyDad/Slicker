@@ -12,8 +12,10 @@ import { EventManager } from '../modules/events';
  */
 export function changeSlide(this: Slick, event: Event, dontAnimate?: boolean): void {
   const _ = this;
+  if (_.unslicked || !_.slideCount) return;
+
   const eventData = (event as any).data || {};
-  const target = event.currentTarget as HTMLElement;
+  const target = event.currentTarget as HTMLElement | null;
 
   // If target is a link, prevent default
   if (target && DOM.is(target, 'a')) {
@@ -27,29 +29,30 @@ export function changeSlide(this: Slick, event: Event, dontAnimate?: boolean): v
     if (closest) $target = closest;
   }
 
-  const unevenOffset = (_.slideCount! % _.options.slidesToScroll !== 0);
-  const indexOffset = unevenOffset ? 0 : (_.slideCount! - _.currentSlide) % _.options.slidesToScroll;
+  const unevenOffset = _.slideCount % _.options.slidesToScroll !== 0;
+  const indexOffset = unevenOffset ? 0 : (_.slideCount - _.currentSlide) % _.options.slidesToScroll;
 
   let slideOffset: number;
 
   switch (eventData.message) {
     case 'previous':
       slideOffset = indexOffset === 0 ? _.options.slidesToScroll : _.options.slidesToShow - indexOffset;
-      if (_.slideCount! > _.options.slidesToShow) {
+      if (_.slideCount > _.options.slidesToShow) {
         _.slideHandler(_.currentSlide - slideOffset, false, dontAnimate);
       }
       break;
 
     case 'next':
       slideOffset = indexOffset === 0 ? _.options.slidesToScroll : indexOffset;
-      if (_.slideCount! > _.options.slidesToShow) {
+      if (_.slideCount > _.options.slidesToShow) {
         _.slideHandler(_.currentSlide + slideOffset, false, dontAnimate);
       }
       break;
 
-    case 'index':
-      const index = eventData.index === 0 ? 0 :
-        eventData.index || ($target ? DOM.index($target) * _.options.slidesToScroll : 0);
+    case 'index': {
+      const index = eventData.index === 0
+        ? 0
+        : eventData.index || ($target ? DOM.index($target) * _.options.slidesToScroll : 0);
 
       _.slideHandler(_.checkNavigable(index), false, dontAnimate);
 
@@ -60,6 +63,7 @@ export function changeSlide(this: Slick, event: Event, dontAnimate?: boolean): v
         }
       }
       break;
+    }
 
     default:
       return;
@@ -72,18 +76,22 @@ export function changeSlide(this: Slick, event: Event, dontAnimate?: boolean): v
 export function selectHandler(this: Slick, event: Event): void {
   const _ = this;
 
-  const target = event.target as HTMLElement;
-  const targetElement = DOM.is(target, '.slick-slide') ?
-    target :
-    DOM.closest(target, '.slick-slide');
+  if (_.unslicked || !_.shouldClick) return;
+
+  const rawTarget = event.target;
+  const target = rawTarget instanceof Element
+    ? rawTarget
+    : (rawTarget as Node | null)?.parentElement;
+  if (!target) return;
+
+  const targetElement = DOM.is(target, '.slick-slide')
+    ? (target as HTMLElement)
+    : DOM.closest(target, '.slick-slide');
 
   if (!targetElement) return;
 
-  const index = parseInt(targetElement.getAttribute('data-slick-index') || '0');
-
-  if (!index) {
-    // index = 0 is valid
-  }
+  const index = parseInt(targetElement.getAttribute('data-slick-index') || '0', 10);
+  if (isNaN(index)) return;
 
   if (_.slideCount! <= _.options.slidesToShow) {
     _.slideHandler(index, false, true);
@@ -98,6 +106,10 @@ export function selectHandler(this: Slick, event: Event): void {
  */
 export function slideHandler(this: Slick, index: number, sync = false, dontAnimate?: boolean): void {
   const _ = this;
+
+  if (_.unslicked || !_.slideCount || _.slideCount <= 0) {
+    return;
+  }
 
   if (_.animating === true && _.options.waitForAnimate === true) {
     return;
@@ -117,11 +129,14 @@ export function slideHandler(this: Slick, index: number, sync = false, dontAnima
 
   _.currentLeft = _.swipeLeft === null ? slideLeft : _.swipeLeft;
 
-  if (_.options.infinite === false && _.options.centerMode === false &&
-    (index < 0 || index > _.getDotCount() * _.options.slidesToScroll)) {
+  if (
+    _.options.infinite === false &&
+    _.options.centerMode === false &&
+    (index < 0 || index > _.getDotCount() * _.options.slidesToScroll)
+  ) {
     if (_.options.fade === false) {
       targetSlide = _.currentSlide;
-      if (dontAnimate !== true && _.slideCount! > _.options.slidesToShow) {
+      if (dontAnimate !== true && _.slideCount > _.options.slidesToShow) {
         _.animateSlide(slideLeft, () => {
           _.postSlide(targetSlide);
         });
@@ -130,11 +145,14 @@ export function slideHandler(this: Slick, index: number, sync = false, dontAnima
       }
     }
     return;
-  } else if (_.options.infinite === false && _.options.centerMode === true &&
-    (index < 0 || index > (_.slideCount! - _.options.slidesToScroll))) {
+  } else if (
+    _.options.infinite === false &&
+    _.options.centerMode === true &&
+    (index < 0 || index > _.slideCount - _.options.slidesToScroll)
+  ) {
     if (_.options.fade === false) {
       targetSlide = _.currentSlide;
-      if (dontAnimate !== true && _.slideCount! > _.options.slidesToShow) {
+      if (dontAnimate !== true && _.slideCount > _.options.slidesToShow) {
         _.animateSlide(slideLeft, () => {
           _.postSlide(targetSlide);
         });
@@ -146,26 +164,29 @@ export function slideHandler(this: Slick, index: number, sync = false, dontAnima
   }
 
   if (_.options.autoplay) {
-    clearInterval(_.autoPlayTimer!);
+    _.autoPlayClear();
   }
 
   let animSlide: number;
 
   if (targetSlide < 0) {
-    if (_.slideCount! % _.options.slidesToScroll !== 0) {
-      animSlide = _.slideCount! - (_.slideCount! % _.options.slidesToScroll);
+    if (_.slideCount % _.options.slidesToScroll !== 0) {
+      animSlide = _.slideCount - (_.slideCount % _.options.slidesToScroll);
     } else {
-      animSlide = _.slideCount! + targetSlide;
+      animSlide = _.slideCount + targetSlide;
     }
-  } else if (targetSlide >= _.slideCount!) {
-    if (_.slideCount! % _.options.slidesToScroll !== 0) {
+  } else if (targetSlide >= _.slideCount) {
+    if (_.slideCount % _.options.slidesToScroll !== 0) {
       animSlide = 0;
     } else {
-      animSlide = targetSlide - _.slideCount!;
+      animSlide = targetSlide - _.slideCount;
     }
   } else {
     animSlide = targetSlide;
   }
+
+  // Safely wrap extreme out-of-range indices into [0, slideCount - 1]
+  animSlide = ((animSlide % _.slideCount) + _.slideCount) % _.slideCount;
 
   _.animating = true;
 
@@ -179,7 +200,7 @@ export function slideHandler(this: Slick, index: number, sync = false, dontAnima
   if (_.options.asNavFor) {
     const navTargets = _.getNavTarget();
     navTargets.forEach(target => {
-      const slickInstance = (target as any).slick;
+      const slickInstance = (target as any).slicker || (target as any).slick;
       if (slickInstance && !slickInstance.unslicked) {
         if (slickInstance.slideCount! <= slickInstance.options.slidesToShow) {
           slickInstance.setSlideClasses(_.currentSlide);
@@ -198,13 +219,14 @@ export function slideHandler(this: Slick, index: number, sync = false, dontAnima
         _.postSlide(animSlide);
       });
     } else {
+      _.setFade();
       _.postSlide(animSlide);
     }
     _.animateHeight();
     return;
   }
 
-  if (dontAnimate !== true && _.slideCount! > _.options.slidesToShow) {
+  if (dontAnimate !== true && _.slideCount > _.options.slidesToShow) {
     _.animateSlide(targetLeft, () => {
       _.postSlide(animSlide);
     });
@@ -254,18 +276,21 @@ export function postSlide(this: Slick, index: number): void {
 export function getLeft(this: Slick, slideIndex: number): number {
   const _ = this;
 
+  if (!_.$slides.length) {
+    return 0;
+  }
+
   let targetLeft: number;
-  let verticalHeight: number;
   let verticalOffset = 0;
   let targetSlide: HTMLElement | null;
   let coef: number;
 
   _.slideOffset = 0;
-  verticalHeight = _.$slides[0] ? DOM.outerHeight(_.$slides[0], true) : 0;
+  const verticalHeight = _.$slides[0] ? DOM.outerHeight(_.$slides[0], true) : 0;
 
   if (_.options.infinite === true) {
     if (_.slideCount! > _.options.slidesToShow) {
-      _.slideOffset = ((_.slideWidth || 0) * _.options.slidesToShow) * -1;
+      _.slideOffset = (_.slideWidth || 0) * _.options.slidesToShow * -1;
       coef = -1;
 
       if (_.options.vertical === true && _.options.centerMode === true) {
@@ -275,25 +300,27 @@ export function getLeft(this: Slick, slideIndex: number): number {
           coef = -2;
         }
       }
-      verticalOffset = (verticalHeight * _.options.slidesToShow) * coef;
+      verticalOffset = verticalHeight * _.options.slidesToShow * coef;
     }
 
     if (_.slideCount! % _.options.slidesToScroll !== 0) {
-      if (slideIndex + _.options.slidesToScroll > _.slideCount! &&
-        _.slideCount! > _.options.slidesToShow) {
+      if (
+        slideIndex + _.options.slidesToScroll > _.slideCount! &&
+        _.slideCount! > _.options.slidesToShow
+      ) {
         if (slideIndex > _.slideCount!) {
-          _.slideOffset = ((_.options.slidesToShow - (slideIndex - _.slideCount!)) * (_.slideWidth || 0)) * -1;
-          verticalOffset = ((_.options.slidesToShow - (slideIndex - _.slideCount!)) * verticalHeight) * -1;
+          _.slideOffset = (_.options.slidesToShow - (slideIndex - _.slideCount!)) * (_.slideWidth || 0) * -1;
+          verticalOffset = (_.options.slidesToShow - (slideIndex - _.slideCount!)) * verticalHeight * -1;
         } else {
-          _.slideOffset = ((_.slideCount! % _.options.slidesToScroll) * (_.slideWidth || 0)) * -1;
-          verticalOffset = ((_.slideCount! % _.options.slidesToScroll) * verticalHeight) * -1;
+          _.slideOffset = (_.slideCount! % _.options.slidesToScroll) * (_.slideWidth || 0) * -1;
+          verticalOffset = (_.slideCount! % _.options.slidesToScroll) * verticalHeight * -1;
         }
       }
     }
   } else {
     if (slideIndex + _.options.slidesToShow > _.slideCount!) {
-      _.slideOffset = ((slideIndex + _.options.slidesToShow) - _.slideCount!) * (_.slideWidth || 0);
-      verticalOffset = ((slideIndex + _.options.slidesToShow) - _.slideCount!) * verticalHeight;
+      _.slideOffset = (slideIndex + _.options.slidesToShow - _.slideCount!) * (_.slideWidth || 0);
+      verticalOffset = (slideIndex + _.options.slidesToShow - _.slideCount!) * verticalHeight;
     }
   }
 
@@ -303,8 +330,9 @@ export function getLeft(this: Slick, slideIndex: number): number {
   }
 
   if (_.options.centerMode === true && _.slideCount! <= _.options.slidesToShow) {
-    _.slideOffset = (((_.slideWidth || 0) * Math.floor(_.options.slidesToShow)) / 2) -
-      (((_.slideWidth || 0) * _.slideCount!) / 2);
+    _.slideOffset =
+      ((_.slideWidth || 0) * Math.floor(_.options.slidesToShow)) / 2 -
+      ((_.slideWidth || 0) * _.slideCount!) / 2;
   } else if (_.options.centerMode === true && _.options.infinite === true) {
     _.slideOffset += (_.slideWidth || 0) * Math.floor(_.options.slidesToShow / 2) - (_.slideWidth || 0);
   } else if (_.options.centerMode === true) {
@@ -313,13 +341,13 @@ export function getLeft(this: Slick, slideIndex: number): number {
   }
 
   if (_.options.vertical === false) {
-    targetLeft = ((slideIndex * (_.slideWidth || 0)) * -1) + _.slideOffset;
+    targetLeft = slideIndex * (_.slideWidth || 0) * -1 + _.slideOffset;
   } else {
-    targetLeft = ((slideIndex * verticalHeight) * -1) + verticalOffset;
+    targetLeft = slideIndex * verticalHeight * -1 + verticalOffset;
   }
 
-  if (_.options.variableWidth === true) {
-    const allSlides = DOM.find(_.$slideTrack!, '.slick-slide');
+  if (_.options.variableWidth === true && _.$slideTrack) {
+    const allSlides = DOM.children(_.$slideTrack, '.slick-slide');
 
     if (_.slideCount! <= _.options.slidesToShow || _.options.infinite === false) {
       targetSlide = allSlides[slideIndex] || null;
@@ -329,7 +357,7 @@ export function getLeft(this: Slick, slideIndex: number): number {
 
     if (_.options.rtl === true) {
       if (targetSlide) {
-        targetLeft = (_.$slideTrack!.offsetWidth - targetSlide.offsetLeft - DOM.outerWidth(targetSlide)) * -1;
+        targetLeft = (_.$slideTrack.offsetWidth - targetSlide.offsetLeft - DOM.outerWidth(targetSlide)) * -1;
       } else {
         targetLeft = 0;
       }
@@ -346,7 +374,7 @@ export function getLeft(this: Slick, slideIndex: number): number {
 
       if (_.options.rtl === true) {
         if (targetSlide) {
-          targetLeft = (_.$slideTrack!.offsetWidth - targetSlide.offsetLeft - DOM.outerWidth(targetSlide)) * -1;
+          targetLeft = (_.$slideTrack.offsetWidth - targetSlide.offsetLeft - DOM.outerWidth(targetSlide)) * -1;
         } else {
           targetLeft = 0;
         }
@@ -354,7 +382,9 @@ export function getLeft(this: Slick, slideIndex: number): number {
         targetLeft = targetSlide ? targetSlide.offsetLeft * -1 : 0;
       }
 
-      targetLeft += (_.$list!.offsetWidth - DOM.outerWidth(targetSlide!)) / 2;
+      if (targetSlide && _.$list) {
+        targetLeft += (DOM.width(_.$list) - DOM.outerWidth(targetSlide)) / 2;
+      }
     }
   }
 
@@ -386,9 +416,14 @@ export function asNavFor(this: Slick, index: number): void {
   const targets = _.getNavTarget();
 
   targets.forEach(target => {
-    const slickInstance = (target as any).slick;
-    if (slickInstance && !slickInstance.unslicked) {
-      slickInstance.slideHandler(index, true);
+    const slickInstance: Slick | undefined = (target as any).slicker || (target as any).slick;
+    if (slickInstance && !slickInstance.unslicked && slickInstance.slideCount) {
+      let targetIndex = index;
+      if (!slickInstance.options.infinite) {
+        const count = slickInstance.slideCount;
+        targetIndex = ((index % count) + count) % count;
+      }
+      slickInstance.slideHandler(targetIndex, true);
     }
   });
 }
@@ -404,22 +439,32 @@ export function initializeEvents(this: Slick): void {
   _.initSlideEvents();
 
   if (_.$list) {
-    EventManager.on(_.$list, 'touchstart.slick mousedown.slick', (event) => {
+    EventManager.on(_.$list, 'touchstart.slick', (event) => {
+      (event as any).data = { action: 'start' };
+      _.boundSwipeHandler(event);
+    }, { passive: true });
+
+    EventManager.on(_.$list, 'mousedown.slick', (event) => {
       (event as any).data = { action: 'start' };
       _.boundSwipeHandler(event);
     });
 
-    EventManager.on(_.$list, 'touchmove.slick mousemove.slick', (event) => {
+    EventManager.on(_.$list, 'touchmove.slick', (event) => {
+      (event as any).data = { action: 'move' };
+      _.boundSwipeHandler(event);
+    }, { passive: false });
+
+    EventManager.on(_.$list, 'mousemove.slick', (event) => {
       (event as any).data = { action: 'move' };
       _.boundSwipeHandler(event);
     });
 
-    EventManager.on(_.$list, 'touchend.slick mouseup.slick', (event) => {
+    EventManager.on(_.$list, 'touchend.slick touchcancel.slick', (event) => {
       (event as any).data = { action: 'end' };
       _.boundSwipeHandler(event);
-    });
+    }, { passive: true });
 
-    EventManager.on(_.$list, 'touchcancel.slick mouseleave.slick', (event) => {
+    EventManager.on(_.$list, 'mouseup.slick mouseleave.slick', (event) => {
       (event as any).data = { action: 'end' };
       _.boundSwipeHandler(event);
     });
@@ -427,7 +472,7 @@ export function initializeEvents(this: Slick): void {
     EventManager.on(_.$list, 'click.slick', _.boundClickHandler);
   }
 
-  // Visibility change
+  // Visibility change (namespaced per instance so destroying one slider does not break others)
   if (typeof document.hidden !== 'undefined') {
     _.hidden = 'hidden';
     _.visibilityChange = 'visibilitychange';
@@ -439,28 +484,29 @@ export function initializeEvents(this: Slick): void {
     _.visibilityChange = 'webkitvisibilitychange';
   }
 
-  EventManager.on(document, _.visibilityChange, _.boundVisibility);
+  EventManager.on(document, `${_.visibilityChange}.slick.slick-${_.instanceUid}`, _.boundVisibility);
 
   if (_.options.accessibility === true && _.$list) {
     EventManager.on(_.$list, 'keydown.slick', _.boundKeyHandler as EventListener);
   }
 
-  if (_.options.focusOnSelect === true) {
-    const trackChildren = DOM.children(_.$slideTrack!);
-    trackChildren.forEach(child => {
-      EventManager.on(child, 'click.slick', _.boundSelectHandler);
+  if (_.options.focusOnSelect === true && _.$slideTrack) {
+    EventManager.off(_.$slideTrack, 'click.slick');
+    EventManager.delegate(_.$slideTrack, 'click.slick', '.slick-slide', (event) => {
+      _.boundSelectHandler(event);
     });
   }
 
   EventManager.on(window, `orientationchange.slick.slick-${_.instanceUid}`, _.boundOrientationChange);
   EventManager.on(window, `resize.slick.slick-${_.instanceUid}`, _.boundResize);
 
-  const draggableElements = DOM.find(_.$slideTrack!, ':not([draggable="true"])');
-  draggableElements.forEach(el => {
-    el.addEventListener('dragstart', _.preventDefault);
-  });
+  if (_.$slideTrack) {
+    const draggableElements = DOM.find(_.$slideTrack, ':not([draggable="true"])');
+    draggableElements.forEach(el => {
+      el.addEventListener('dragstart', _.preventDefault);
+    });
+  }
 
   EventManager.on(window, `load.slick.slick-${_.instanceUid}`, _.boundSetPosition);
   _.setPosition();
 }
-

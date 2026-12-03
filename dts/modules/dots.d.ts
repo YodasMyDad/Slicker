@@ -12,7 +12,7 @@ export declare function buildDots(this: Slick): void;
  */
 export declare function updateDots(this: Slick): void;
 /**
- * Get dot count
+ * Get dot count (0-based max dot index, matching Slick)
  */
 export declare function getDotCount(this: Slick): number;
 /**

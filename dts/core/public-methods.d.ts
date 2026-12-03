@@ -11,7 +11,7 @@ export declare function slickAdd(this: Slick, markup: string | HTMLElement, inde
 /**
  * Remove slide
  */
-export declare function slickRemove(this: Slick, index: number | boolean, removeBefore?: boolean, removeAll?: boolean): boolean | void;
+export declare function slickRemove(this: Slick, index?: number | boolean, removeBefore?: boolean, removeAll?: boolean): boolean | void;
 /**
  * Filter slides
  */
@@ -22,10 +22,14 @@ export declare function slickFilter(this: Slick, filter: string | ((index: numbe
 export declare function slickUnfilter(this: Slick): void;
 /**
  * Set option
+ * Supports:
+ *  - slickSetOption('speed', 300, true)
+ *  - slickSetOption('responsive', [...], true)
+ *  - slickSetOption({ dots: false, arrows: true }, true)
  */
 export declare function slickSetOption(this: Slick, option: string | Partial<SlickOptions>, value?: any, refresh?: boolean): void;
 /**
- * Unload slider
+ * Unload slider (prepares for reinit without detaching $list / $slideTrack)
  */
 export declare function unload(this: Slick): void;
 /**

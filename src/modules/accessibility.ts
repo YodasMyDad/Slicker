@@ -12,82 +12,93 @@ import { EventManager } from './events';
  */
 export function initADA(this: Slick): void {
   const _ = this;
-  
-  const numDotGroups = Math.ceil(_.slideCount! / _.options.slidesToScroll);
+
+  if (_.unslicked || !_.$slideTrack || !_.slideCount) {
+    return;
+  }
+
+  const slidesToScroll = Math.max(1, _.options.slidesToScroll);
+  const numDotGroups = Math.ceil(_.slideCount / slidesToScroll);
   const tabControlIndexes = _.getNavigableIndexes().filter(val => {
-    return (val >= 0) && (val < _.slideCount!);
+    return val >= 0 && val < _.slideCount!;
   });
-  
-  // Set all slides and cloned slides as hidden
-  const allSlides = [..._.$slides, ...DOM.find(_.$slideTrack!, '.slick-cloned')];
+
+  // Set all slides and cloned slides as hidden initially
+  const allSlides = [..._.$slides, ...DOM.find(_.$slideTrack, '.slick-cloned')];
   allSlides.forEach(slide => {
     DOM.setAttributes(slide, {
       'aria-hidden': 'true',
       'tabindex': '-1'
     });
-    
+
     const interactiveElements = DOM.find(slide, 'a, input, button, select');
     interactiveElements.forEach(el => {
       DOM.setAttributes(el, { 'tabindex': '-1' });
     });
   });
-  
+
   if (_.$dots !== null) {
-    const nonClonedSlides = _.$slides.filter(slide => !DOM.hasClass(slide, 'slick-cloned'));
-    
-    nonClonedSlides.forEach((slide, i) => {
-      const slideControlIndex = tabControlIndexes.indexOf(i);
-      
-      DOM.setAttributes(slide, {
-        'role': 'tabpanel',
-        'id': `slick-slide${_.instanceUid}${i}`,
-        'tabindex': '-1'
-      });
-      
-      if (slideControlIndex !== -1) {
-        const ariaButtonControl = `slick-slide-control${_.instanceUid}${slideControlIndex}`;
-        const controlElement = document.getElementById(ariaButtonControl);
-        
-        if (controlElement) {
-          DOM.setAttributes(slide, {
-            'aria-describedby': ariaButtonControl
-          });
-        }
-      }
-    });
-    
     DOM.setAttributes(_.$dots, { 'role': 'tablist' });
-    
+
+    // Configure dot controls FIRST so their IDs exist when slides reference aria-describedby
     const dotItems = DOM.find(_.$dots, 'li');
+    const createdControlIds = new Set<string>();
+
     dotItems.forEach((li, i) => {
-      const mappedSlideIndex = tabControlIndexes[i];
-      
+      const mappedSlideIndex = tabControlIndexes[i] ?? i * slidesToScroll;
+      const controlId = `slick-slide-control-${_.instanceUid}-${i}`;
+
       DOM.setAttributes(li, { 'role': 'presentation' });
-      
+
       const button = DOM.findOne(li, 'button');
       if (button) {
+        createdControlIds.add(controlId);
         DOM.setAttributes(button, {
           'role': 'tab',
-          'id': `slick-slide-control${_.instanceUid}${i}`,
-          'aria-controls': `slick-slide${_.instanceUid}${mappedSlideIndex}`,
+          'id': controlId,
+          'aria-controls': `slick-slide-${_.instanceUid}-${mappedSlideIndex}`,
           'aria-label': `${i + 1} / ${numDotGroups}`,
-          'aria-selected': 'null',
+          'aria-selected': 'false',
           'tabindex': '-1'
         });
       }
     });
-    
-    const currentDotButton = dotItems[_.currentSlide] && 
-      DOM.findOne(dotItems[_.currentSlide], 'button');
-    
+
+    const activeDotIndex = Math.min(
+      Math.floor(_.currentSlide / slidesToScroll),
+      Math.max(0, dotItems.length - 1)
+    );
+    const currentDotButton =
+      dotItems[activeDotIndex] && DOM.findOne(dotItems[activeDotIndex], 'button');
+
     if (currentDotButton) {
       DOM.setAttributes(currentDotButton, {
         'aria-selected': 'true',
         'tabindex': '0'
       });
     }
+
+    const nonClonedSlides = _.$slides.filter(slide => !DOM.hasClass(slide, 'slick-cloned'));
+    nonClonedSlides.forEach((slide, i) => {
+      const slideControlIndex = tabControlIndexes.indexOf(i);
+
+      DOM.setAttributes(slide, {
+        'role': 'tabpanel',
+        'id': `slick-slide-${_.instanceUid}-${i}`,
+        'tabindex': '-1'
+      });
+
+      if (slideControlIndex !== -1) {
+        const ariaButtonControl = `slick-slide-control-${_.instanceUid}-${slideControlIndex}`;
+        if (createdControlIds.has(ariaButtonControl)) {
+          DOM.setAttributes(slide, {
+            'aria-describedby': ariaButtonControl
+          });
+        }
+      }
+    });
   }
-  
+
   // Set visible slides
   for (let i = _.currentSlide, max = i + _.options.slidesToShow; i < max; i++) {
     if (_.$slides[i]) {
@@ -98,7 +109,7 @@ export function initADA(this: Slick): void {
       }
     }
   }
-  
+
   _.activateADA();
 }
 
@@ -107,14 +118,16 @@ export function initADA(this: Slick): void {
  */
 export function activateADA(this: Slick): void {
   const _ = this;
-  
-  const activeSlides = DOM.find(_.$slideTrack!, '.slick-active');
+
+  if (!_.$slideTrack) return;
+
+  const activeSlides = DOM.find(_.$slideTrack, '.slick-active');
   activeSlides.forEach(slide => {
     DOM.setAttributes(slide, {
       'aria-hidden': 'false',
       'tabindex': '0'
     });
-    
+
     const interactiveElements = DOM.find(slide, 'a, input, button, select');
     interactiveElements.forEach(el => {
       DOM.setAttributes(el, { 'tabindex': '0' });
@@ -127,24 +140,29 @@ export function activateADA(this: Slick): void {
  */
 export function focusHandler(this: Slick): void {
   const _ = this;
-  
+
   EventManager.off(_.$slider, 'focusin.slick focusout.slick');
-  
+
   EventManager.on(_.$slider, 'focusin.slick', (event) => {
     setTimeout(() => {
-      const target = event.target as HTMLElement;
-      if (_.options.pauseOnFocus && target.matches(':focus')) {
+      if (_.unslicked) return;
+      const target = event.target;
+      if (_.options.pauseOnFocus && target instanceof Element && target.matches(':focus')) {
         _.focussed = true;
-        _.autoPlay();
+        if (_.options.autoplay && !_.paused) {
+          _.autoPlay();
+        }
       }
     }, 0);
   });
-  
+
   EventManager.on(_.$slider, 'focusout.slick', () => {
+    if (_.unslicked) return;
     if (_.options.pauseOnFocus) {
       _.focussed = false;
-      _.autoPlay();
+      if (_.options.autoplay && !_.paused) {
+        _.autoPlay();
+      }
     }
   });
 }
-

@@ -21,13 +21,14 @@ export function setupInfinite(this: Slick): void {
     let slideIndex: number | null = null;
 
     if (_.slideCount! > _.options.slidesToShow) {
-      const infiniteCount = _.options.centerMode === true ?
-        _.options.slidesToShow + 1 :
-        _.options.slidesToShow;
+      const infiniteCount = _.options.centerMode === true
+        ? _.options.slidesToShow + 1
+        : _.options.slidesToShow;
 
-      // Clone slides at the end
-      for (let i = _.slideCount!; i > (_.slideCount! - infiniteCount); i -= 1) {
+      // Clone slides at the end (prepend)
+      for (let i = _.slideCount!; i > _.slideCount! - infiniteCount; i -= 1) {
         slideIndex = i - 1;
+        if (!_.$slides[slideIndex]) continue;
         const clonedSlide = DOM.clone(_.$slides[slideIndex], true);
         DOM.removeAttributes(clonedSlide, 'id');
         DOM.setAttributes(clonedSlide, {
@@ -37,9 +38,10 @@ export function setupInfinite(this: Slick): void {
         DOM.prepend(_.$slideTrack!, clonedSlide);
       }
 
-      // Clone slides at the beginning
+      // Clone slides at the beginning (append)
       for (let i = 0; i < infiniteCount; i += 1) {
         slideIndex = i;
+        if (!_.$slides[slideIndex]) continue;
         const clonedSlide = DOM.clone(_.$slides[slideIndex], true);
         DOM.removeAttributes(clonedSlide, 'id');
         DOM.setAttributes(clonedSlide, {
@@ -62,69 +64,84 @@ export function setupInfinite(this: Slick): void {
 export function setSlideClasses(this: Slick, index: number): void {
   const _ = this;
 
+  if (!_.$slides.length) {
+    return;
+  }
+
+  const safeIndex = Math.max(0, Math.min(index, _.$slides.length - 1));
   const allSlides = DOM.find(_.$slider, '.slick-slide');
-  const activeElement = document.activeElement as HTMLElement | null;
+
   allSlides.forEach(slide => {
-    // If a focused element is about to be hidden, blur it to avoid aria-hidden focus warnings
-    if (activeElement && slide.contains(activeElement)) {
-      activeElement.blur();
-    }
     DOM.removeClass(slide, 'slick-active', 'slick-center', 'slick-current');
     DOM.setAttributes(slide, { 'aria-hidden': 'true', 'tabindex': '-1' });
   });
 
-  DOM.addClass(_.$slides[index], 'slick-current');
-  DOM.setAttributes(_.$slides[index], { 'tabindex': '0' });
+  if (_.$slides[safeIndex]) {
+    DOM.addClass(_.$slides[safeIndex], 'slick-current');
+    DOM.setAttributes(_.$slides[safeIndex], { 'tabindex': '0' });
+  }
 
   if (_.options.centerMode === true) {
     let evenCoef: number;
     let centerOffset: number;
+    const effectiveSlidesToShow = Math.min(_.options.slidesToShow, _.$slides.length);
 
     if (_.options.slidesToShow >= _.$slides.length) {
       evenCoef = -1;
-      centerOffset = _.options.slidesToShow = _.$slides.length;
+      centerOffset = effectiveSlidesToShow;
     } else {
-      evenCoef = _.options.slidesToShow % 2 === 0 ? 1 : 0;
-      centerOffset = Math.floor(_.options.slidesToShow / 2);
+      evenCoef = effectiveSlidesToShow % 2 === 0 ? 1 : 0;
+      centerOffset = Math.floor(effectiveSlidesToShow / 2);
     }
 
-    if (_.options.infinite === true) {
-      if (index >= centerOffset && index <= (_.slideCount! - 1) - centerOffset) {
-        const startIndex = index - centerOffset + evenCoef;
-        const endIndex = index + centerOffset + 1;
+    if (_.options.infinite === true && _.slideCount! > _.options.slidesToShow) {
+      if (safeIndex >= centerOffset && safeIndex <= _.slideCount! - 1 - centerOffset) {
+        const startIndex = Math.max(0, safeIndex - centerOffset + evenCoef);
+        const endIndex = Math.min(_.$slides.length, safeIndex + centerOffset + 1);
 
         for (let i = startIndex; i < endIndex; i++) {
           DOM.addClass(_.$slides[i], 'slick-active');
           DOM.setAttributes(_.$slides[i], { 'aria-hidden': 'false', 'tabindex': '0' });
         }
       } else {
-        const indexOffset = _.options.slidesToShow + index;
-        const start = indexOffset - centerOffset + 1 + evenCoef;
-        const end = indexOffset + centerOffset + 2;
+        const indexOffset = _.options.slidesToShow + safeIndex;
+        const start = Math.max(0, indexOffset - centerOffset + 1 + evenCoef);
+        const end = Math.min(allSlides.length, indexOffset + centerOffset + 2);
 
-        for (let i = start; i < end && i < allSlides.length; i++) {
+        for (let i = start; i < end; i++) {
           DOM.addClass(allSlides[i], 'slick-active');
           DOM.setAttributes(allSlides[i], { 'aria-hidden': 'false', 'tabindex': '0' });
         }
       }
 
-      if (index === 0) {
+      if (safeIndex === 0) {
         const targetSlide = allSlides[_.options.slidesToShow + _.slideCount! + 1];
         if (targetSlide) {
           DOM.addClass(targetSlide, 'slick-center');
         }
-      } else if (index === _.slideCount! - 1) {
+      } else if (safeIndex === _.slideCount! - 1) {
         const targetSlide = allSlides[_.options.slidesToShow];
         if (targetSlide) {
           DOM.addClass(targetSlide, 'slick-center');
         }
       }
+    } else {
+      // Non-infinite centerMode or slideCount <= slidesToShow: mark visible centered slides active
+      const startIndex = Math.max(0, safeIndex - centerOffset + evenCoef);
+      const endIndex = Math.min(_.$slides.length, safeIndex + centerOffset + 1);
+
+      for (let i = startIndex; i < endIndex; i++) {
+        DOM.addClass(_.$slides[i], 'slick-active');
+        DOM.setAttributes(_.$slides[i], { 'aria-hidden': 'false', 'tabindex': '0' });
+      }
     }
 
-    DOM.addClass(_.$slides[index], 'slick-center');
+    if (_.$slides[safeIndex]) {
+      DOM.addClass(_.$slides[safeIndex], 'slick-center');
+    }
   } else {
-    if (index >= 0 && index <= (_.slideCount! - _.options.slidesToShow)) {
-      for (let i = index; i < index + _.options.slidesToShow; i++) {
+    if (safeIndex >= 0 && safeIndex <= _.slideCount! - _.options.slidesToShow) {
+      for (let i = safeIndex; i < safeIndex + _.options.slidesToShow && i < _.$slides.length; i++) {
         DOM.addClass(_.$slides[i], 'slick-active');
         DOM.setAttributes(_.$slides[i], { 'aria-hidden': 'false', 'tabindex': '0' });
       }
@@ -135,24 +152,37 @@ export function setSlideClasses(this: Slick, index: number): void {
       });
     } else {
       const remainder = _.slideCount! % _.options.slidesToShow;
-      const indexOffset = _.options.infinite === true ? _.options.slidesToShow + index : index;
+      const indexOffset = _.options.infinite === true ? _.options.slidesToShow + safeIndex : safeIndex;
 
-      if (_.options.slidesToShow === _.options.slidesToScroll &&
-        (_.slideCount! - index) < _.options.slidesToShow) {
-        const start = indexOffset - (_.options.slidesToShow - remainder);
-        const end = indexOffset + remainder;
+      if (
+        _.options.slidesToShow === _.options.slidesToScroll &&
+        _.slideCount! - safeIndex < _.options.slidesToShow
+      ) {
+        const start = Math.max(0, indexOffset - (_.options.slidesToShow - remainder));
+        const end = Math.min(allSlides.length, indexOffset + remainder);
 
-        for (let i = start; i < end && i < allSlides.length; i++) {
+        for (let i = start; i < end; i++) {
           DOM.addClass(allSlides[i], 'slick-active');
           DOM.setAttributes(allSlides[i], { 'aria-hidden': 'false', 'tabindex': '0' });
         }
       } else {
-        const end = indexOffset + _.options.slidesToShow;
-        for (let i = indexOffset; i < end && i < allSlides.length; i++) {
+        const start = Math.max(0, indexOffset);
+        const end = Math.min(allSlides.length, indexOffset + _.options.slidesToShow);
+        for (let i = start; i < end; i++) {
           DOM.addClass(allSlides[i], 'slick-active');
           DOM.setAttributes(allSlides[i], { 'aria-hidden': 'false', 'tabindex': '0' });
         }
       }
+    }
+  }
+
+  // Blur focused element only if it now sits inside a hidden slide (avoids aria-hidden focus warning
+  // without stripping focus from slides that remained visible)
+  const activeElement = document.activeElement as HTMLElement | null;
+  if (activeElement && _.$slider.contains(activeElement)) {
+    const focusedSlide = DOM.closest(activeElement, '.slick-slide');
+    if (focusedSlide && focusedSlide.getAttribute('aria-hidden') === 'true') {
+      activeElement.blur();
     }
   }
 
@@ -222,47 +252,70 @@ export function initUI(this: Slick): void {
 export function setDimensions(this: Slick): void {
   const _ = this;
 
+  if (!_.$list || !_.$slideTrack) {
+    return;
+  }
+
   if (_.options.vertical === false) {
+    if (!_.options.adaptiveHeight) {
+      DOM.setCSS(_.$list, { height: '' });
+    }
     if (_.options.centerMode === true) {
-      DOM.setCSS(_.$list!, {
+      DOM.setCSS(_.$list, {
         padding: `0px ${_.options.centerPadding}`
       });
+    } else {
+      DOM.setCSS(_.$list, { padding: '' });
     }
   } else {
-    const firstSlideHeight = DOM.outerHeight(_.$slides[0], true);
-    DOM.setCSS(_.$list!, {
+    const firstSlideHeight = _.$slides[0] ? DOM.outerHeight(_.$slides[0], true) : 0;
+    DOM.setCSS(_.$list, {
       height: `${firstSlideHeight * _.options.slidesToShow}px`
     });
 
     if (_.options.centerMode === true) {
-      DOM.setCSS(_.$list!, {
+      DOM.setCSS(_.$list, {
         padding: `${_.options.centerPadding} 0px`
       });
+    } else {
+      DOM.setCSS(_.$list, { padding: '' });
     }
   }
 
   // Match jQuery's .width()/.height() behavior (content box, exclude padding/border)
-  _.listWidth = Math.ceil(DOM.width(_.$list!));
-  _.listHeight = Math.ceil(DOM.height(_.$list!));
+  _.listWidth = Math.ceil(DOM.width(_.$list));
+  _.listHeight = Math.ceil(DOM.height(_.$list));
+
+  if (!_.$slides.length) {
+    _.slideWidth = Math.ceil(_.listWidth / _.options.slidesToShow);
+    DOM.setCSS(_.$slideTrack, { width: '0px' });
+    return;
+  }
 
   if (_.options.vertical === false && _.options.variableWidth === false) {
     _.slideWidth = Math.ceil(_.listWidth / _.options.slidesToShow);
-    const trackWidth = _.slideWidth * DOM.children(_.$slideTrack!, '.slick-slide').length;
-    DOM.setCSS(_.$slideTrack!, { width: `${Math.ceil(trackWidth)}px` });
+    const trackWidth = _.slideWidth * DOM.children(_.$slideTrack, '.slick-slide').length;
+    DOM.setCSS(_.$slideTrack, { width: `${Math.ceil(trackWidth)}px`, height: '' });
   } else if (_.options.variableWidth === true) {
-    DOM.setCSS(_.$slideTrack!, { width: `${5000 * _.slideCount!}px` });
+    DOM.setCSS(_.$slideTrack, { width: `${5000 * _.slideCount!}px`, height: '' });
   } else {
     _.slideWidth = Math.ceil(_.listWidth);
     const firstSlideHeight = DOM.outerHeight(_.$slides[0], true);
-    const trackHeight = firstSlideHeight * DOM.children(_.$slideTrack!, '.slick-slide').length;
-    DOM.setCSS(_.$slideTrack!, { height: `${Math.ceil(trackHeight)}px` });
+    const trackHeight = firstSlideHeight * DOM.children(_.$slideTrack, '.slick-slide').length;
+    DOM.setCSS(_.$slideTrack, { height: `${Math.ceil(trackHeight)}px`, width: '' });
   }
 
-  const offset = DOM.outerWidth(_.$slides[0], true) - _.$slides[0].offsetWidth;
+  const firstSlide = _.$slides[0];
+  const firstSlideStyle = window.getComputedStyle(firstSlide);
+  const offset = firstSlideStyle.boxSizing === 'border-box'
+    ? DOM.outerWidth(firstSlide, true) - firstSlide.offsetWidth
+    : DOM.outerWidth(firstSlide, true) - DOM.width(firstSlide);
+
   if (_.options.variableWidth === false) {
-    const slideChildren = DOM.children(_.$slideTrack!, '.slick-slide');
+    const slideChildren = DOM.children(_.$slideTrack, '.slick-slide');
+    const targetWidth = Math.max(0, (_.slideWidth || 0) - offset);
     slideChildren.forEach(slide => {
-      DOM.setCSS(slide, { width: `${(_.slideWidth || 0) - offset}px` });
+      DOM.setCSS(slide, { width: `${targetWidth}px` });
     });
   }
 }
@@ -273,11 +326,15 @@ export function setDimensions(this: Slick): void {
 export function setHeight(this: Slick): void {
   const _ = this;
 
-  if (_.options.slidesToShow === 1 &&
+  if (
+    _.options.slidesToShow === 1 &&
     _.options.adaptiveHeight === true &&
-    _.options.vertical === false) {
+    _.options.vertical === false &&
+    _.$slides[_.currentSlide] &&
+    _.$list
+  ) {
     const targetHeight = DOM.outerHeight(_.$slides[_.currentSlide], true);
-    DOM.setCSS(_.$list!, { height: `${targetHeight}px` });
+    DOM.setCSS(_.$list, { height: `${targetHeight}px` });
   }
 }
 
@@ -286,6 +343,10 @@ export function setHeight(this: Slick): void {
  */
 export function setPosition(this: Slick): void {
   const _ = this;
+
+  if (_.unslicked) {
+    return;
+  }
 
   _.setDimensions();
   _.setHeight();
@@ -305,13 +366,16 @@ export function setPosition(this: Slick): void {
 export function resize(this: Slick): void {
   const _ = this;
 
-  if (window.innerWidth !== _.windowWidth) {
-    if (_.windowTimer) {
+  const currentWindowWidth = window.innerWidth || document.documentElement.clientWidth || 0;
+  if (currentWindowWidth !== _.windowWidth) {
+    if (_.windowTimer !== null) {
       clearTimeout(_.windowTimer);
     }
 
     _.windowTimer = window.setTimeout(() => {
-      _.windowWidth = window.innerWidth;
+      _.windowTimer = null;
+      if (_.unslicked) return;
+      _.windowWidth = window.innerWidth || document.documentElement.clientWidth || 0;
       _.checkResponsive();
       if (!_.unslicked) {
         _.setPosition();
@@ -328,7 +392,12 @@ export function autoPlay(this: Slick): void {
 
   _.autoPlayClear();
 
-  if (_.slideCount! > _.options.slidesToShow) {
+  if (
+    !_.unslicked &&
+    _.options.autoplay &&
+    !_.paused &&
+    _.slideCount! > _.options.slidesToShow
+  ) {
     _.autoPlayTimer = window.setInterval(_.boundAutoPlayIterator, _.options.autoplaySpeed);
   }
 }
@@ -338,16 +407,33 @@ export function autoPlay(this: Slick): void {
  */
 export function autoPlayIterator(this: Slick): void {
   const _ = this;
+
+  if (_.unslicked || !_.slideCount) {
+    _.autoPlayClear();
+    return;
+  }
+
   let slideTo = _.currentSlide + _.options.slidesToScroll;
 
   if (!_.paused && !_.interrupted && !_.focussed) {
     if (_.options.infinite === false) {
-      if (_.direction === 1 && (_.currentSlide + 1) === (_.slideCount! - 1)) {
-        _.direction = 0;
-      } else if (_.direction === 0) {
-        slideTo = _.currentSlide - _.options.slidesToScroll;
+      const maxSlide = _.options.centerMode
+        ? _.slideCount - 1
+        : Math.max(0, _.slideCount - _.options.slidesToShow);
 
-        if (_.currentSlide - 1 === 0) {
+      if (_.direction === 1) {
+        if (_.currentSlide >= maxSlide) {
+          _.direction = 0;
+          slideTo = Math.max(0, _.currentSlide - _.options.slidesToScroll);
+        } else {
+          slideTo = Math.min(maxSlide, _.currentSlide + _.options.slidesToScroll);
+          if (slideTo >= maxSlide) {
+            _.direction = 0;
+          }
+        }
+      } else {
+        slideTo = Math.max(0, _.currentSlide - _.options.slidesToScroll);
+        if (slideTo <= 0) {
           _.direction = 1;
         }
       }
@@ -356,24 +442,3 @@ export function autoPlayIterator(this: Slick): void {
     _.slideHandler(slideTo);
   }
 }
-
-/**
- * Placeholder for methods to be implemented
- */
-export function lazyLoad(_: Slick): void {
-  // Implemented in lazy loading module
-}
-
-export function progressiveLazyLoad(_: Slick, _tryCount?: number): void {
-  // Implemented in lazy loading module
-}
-
-export function getLeft(_: Slick, _slideIndex: number): number {
-  // Implemented in slide-logic module
-  return 0;
-}
-
-export function slideHandler(_: Slick, _index: number, _sync?: boolean, _dontAnimate?: boolean): void {
-  // Implemented in slide-logic module
-}
-

@@ -12,25 +12,29 @@ import { EventManager } from './events';
  */
 export function swipeHandler(this: Slick, event: Event): void {
   const _ = this;
-  
-  if (!_.options.swipe || ('ontouchend' in document && !_.options.swipe)) {
+
+  if (_.unslicked) {
+    return;
+  }
+
+  if (!_.options.swipe) {
     return;
   } else if (_.options.draggable === false && event.type.indexOf('mouse') !== -1) {
     return;
   }
-  
+
   const originalEvent = (event as any).originalEvent || event;
   const touches = originalEvent.touches;
-  
+
   _.touchObject.fingerCount = touches !== undefined ? touches.length : 1;
-  _.touchObject.minSwipe = _.listWidth! / _.options.touchThreshold;
-  
+  _.touchObject.minSwipe = (_.listWidth || 0) / _.options.touchThreshold;
+
   if (_.options.verticalSwiping === true) {
-    _.touchObject.minSwipe = _.listHeight! / _.options.touchThreshold;
+    _.touchObject.minSwipe = (_.listHeight || 0) / _.options.touchThreshold;
   }
-  
+
   const actionData = (event as any).data?.action || (event as any).action;
-  
+
   switch (actionData) {
     case 'start':
       _.swipeStart(event);
@@ -49,17 +53,22 @@ export function swipeHandler(this: Slick, event: Event): void {
  */
 export function swipeStart(this: Slick, event: Event): void | false {
   const _ = this;
-  
-  _.interrupted = true;
-  
+
+  const originalEvent = (event as any).originalEvent || event;
+  const touches = originalEvent.touches;
+
+  // Ignore non-primary mouse buttons (e.g. right-click context menu)
+  if (touches === undefined && (event as MouseEvent).button !== 0) {
+    return;
+  }
+
   if (_.touchObject.fingerCount !== 1 || _.slideCount! <= _.options.slidesToShow) {
     _.touchObject = {};
     return;
   }
-  
-  const originalEvent = (event as any).originalEvent || event;
-  const touches = originalEvent.touches;
-  
+
+  _.interrupted = true;
+
   if (touches !== undefined) {
     _.touchObject.startX = _.touchObject.curX = touches[0].pageX;
     _.touchObject.startY = _.touchObject.curY = touches[0].pageY;
@@ -67,8 +76,9 @@ export function swipeStart(this: Slick, event: Event): void | false {
     _.touchObject.startX = _.touchObject.curX = (event as MouseEvent).clientX;
     _.touchObject.startY = _.touchObject.curY = (event as MouseEvent).clientY;
   }
-  
+
   _.dragging = true;
+  DOM.addClass(_.$list, 'dragging');
 }
 
 /**
@@ -76,16 +86,16 @@ export function swipeStart(this: Slick, event: Event): void | false {
  */
 export function swipeMove(this: Slick, event: Event): void | false {
   const _ = this;
-  
+
   const originalEvent = (event as any).originalEvent || event;
   const touches = originalEvent.touches;
-  
+
   if (!_.dragging || _.scrolling || (touches && touches.length !== 1)) {
     return;
   }
-  
+
   const curLeft = _.getLeft(_.currentSlide);
-  
+
   if (touches !== undefined) {
     _.touchObject.curX = touches[0].pageX;
     _.touchObject.curY = touches[0].pageY;
@@ -93,84 +103,82 @@ export function swipeMove(this: Slick, event: Event): void | false {
     _.touchObject.curX = (event as MouseEvent).clientX;
     _.touchObject.curY = (event as MouseEvent).clientY;
   }
-  
-  _.touchObject.swipeLength = Math.round(Math.sqrt(
-    Math.pow((_.touchObject.curX || 0) - (_.touchObject.startX || 0), 2)
-  ));
-  
-  const verticalSwipeLength = Math.round(Math.sqrt(
-    Math.pow((_.touchObject.curY || 0) - (_.touchObject.startY || 0), 2)
-  ));
-  
+
+  _.touchObject.swipeLength = Math.round(
+    Math.abs((_.touchObject.curX || 0) - (_.touchObject.startX || 0))
+  );
+
+  const verticalSwipeLength = Math.round(
+    Math.abs((_.touchObject.curY || 0) - (_.touchObject.startY || 0))
+  );
+
   if (!_.options.verticalSwiping && !_.swiping && verticalSwipeLength > 4) {
     _.scrolling = true;
     return;
   }
-  
+
   if (_.options.verticalSwiping === true) {
     _.touchObject.swipeLength = verticalSwipeLength;
   }
-  
+
   const swipeDirection = _.swipeDirection();
-  
+
   if (originalEvent !== undefined && (_.touchObject.swipeLength || 0) > 4) {
     _.swiping = true;
-    event.preventDefault();
-  }
-  
-  const positionOffset = (_.options.rtl === false ? 1 : -1) * 
-    ((_.touchObject.curX || 0) > (_.touchObject.startX || 0) ? 1 : -1);
-  
-  if (_.options.verticalSwiping === true) {
-    const vPosOffset = (_.touchObject.curY || 0) > (_.touchObject.startY || 0) ? 1 : -1;
-    const swipeLength = _.touchObject.swipeLength || 0;
-    
-    _.touchObject.edgeHit = false;
-    
-    if (_.options.infinite === false) {
-      if ((_.currentSlide === 0 && swipeDirection === 'right') || 
-          (_.currentSlide >= _.getDotCount() && swipeDirection === 'left')) {
-        const adjustedLength = swipeLength * _.options.edgeFriction;
-        _.touchObject.swipeLength = adjustedLength;
-        _.touchObject.edgeHit = true;
-      }
+    if (event.cancelable) {
+      event.preventDefault();
     }
-    
-    _.swipeLeft = curLeft + swipeLength * vPosOffset;
+  }
+
+  let positionOffset: number;
+  if (_.options.verticalSwiping === true) {
+    positionOffset = (_.touchObject.curY || 0) > (_.touchObject.startY || 0) ? 1 : -1;
   } else {
-    const swipeLength = _.touchObject.swipeLength || 0;
-    
-    _.touchObject.edgeHit = false;
-    
-    if (_.options.infinite === false) {
-      if ((_.currentSlide === 0 && swipeDirection === 'right') || 
-          (_.currentSlide >= _.getDotCount() && swipeDirection === 'left')) {
-        const adjustedLength = swipeLength * _.options.edgeFriction;
-        _.touchObject.swipeLength = adjustedLength;
-        _.touchObject.edgeHit = true;
-      }
-    }
-    
-    if (_.options.vertical === false) {
-      _.swipeLeft = curLeft + swipeLength * positionOffset;
-    } else {
-      _.swipeLeft = curLeft + (swipeLength * (_.$list!.offsetHeight / _.listWidth!)) * positionOffset;
+    positionOffset =
+      (_.options.rtl === false ? 1 : -1) *
+      ((_.touchObject.curX || 0) > (_.touchObject.startX || 0) ? 1 : -1);
+  }
+
+  let visualSwipeLength = _.touchObject.swipeLength || 0;
+  _.touchObject.edgeHit = false;
+
+  if (_.options.infinite === false) {
+    const maxSlide = _.options.centerMode
+      ? _.slideCount! - 1
+      : _.getDotCount() * _.options.slidesToScroll;
+
+    const hitStartEdge = _.options.verticalSwiping
+      ? _.currentSlide === 0 && swipeDirection === 'up'
+      : _.currentSlide === 0 && swipeDirection === 'right';
+
+    const hitEndEdge = _.options.verticalSwiping
+      ? _.currentSlide >= maxSlide && swipeDirection === 'down'
+      : _.currentSlide >= maxSlide && swipeDirection === 'left';
+
+    if (hitStartEdge || hitEndEdge) {
+      visualSwipeLength = visualSwipeLength * _.options.edgeFriction;
+      _.touchObject.edgeHit = true;
     }
   }
-  
+
   if (_.options.verticalSwiping === true) {
-    _.swipeLeft = curLeft + (_.touchObject.swipeLength || 0) * positionOffset;
+    _.swipeLeft = curLeft + visualSwipeLength * positionOffset;
+  } else if (_.options.vertical === false) {
+    _.swipeLeft = curLeft + visualSwipeLength * positionOffset;
+  } else {
+    const listWidth = _.listWidth || 1;
+    _.swipeLeft = curLeft + visualSwipeLength * (DOM.height(_.$list!) / listWidth) * positionOffset;
   }
-  
+
   if (_.options.fade === true || _.options.touchMove === false) {
     return;
   }
-  
+
   if (_.animating === true) {
     _.swipeLeft = null;
     return;
   }
-  
+
   _.setCSS(_.swipeLeft);
 }
 
@@ -179,62 +187,76 @@ export function swipeMove(this: Slick, event: Event): void | false {
  */
 export function swipeEnd(this: Slick, _event: Event): void {
   const _ = this;
-  
+
+  if (!_.dragging && !_.scrolling) {
+    return;
+  }
+
   _.dragging = false;
   _.swiping = false;
-  
+  DOM.removeClass(_.$list, 'dragging');
+
   if (_.scrolling) {
     _.scrolling = false;
+    _.interrupted = false;
+    _.touchObject = {};
     return;
   }
-  
+
   _.interrupted = false;
   _.shouldClick = (_.touchObject.swipeLength || 0) > 10 ? false : true;
-  
+
   if (_.touchObject.curX === undefined) {
+    _.touchObject = {};
     return;
   }
-  
+
+  const direction = _.swipeDirection();
+
   if (_.touchObject.edgeHit === true) {
-    EventManager.trigger(_.$slider, 'edge', [_, _.swipeDirection()]);
+    EventManager.trigger(_.$slider, 'edge', [_, direction]);
   }
-  
+
   if ((_.touchObject.swipeLength || 0) >= (_.touchObject.minSwipe || 0)) {
-    const direction = _.swipeDirection();
-    
     let slideCount: number;
-    
+
     switch (direction) {
       case 'left':
       case 'down':
-        slideCount = _.options.swipeToSlide ?
-          _.checkNavigable(_.currentSlide + _.getSlideCount()) :
-          _.currentSlide + _.getSlideCount();
+        slideCount = _.options.swipeToSlide
+          ? _.checkNavigable(_.currentSlide + _.getSlideCount())
+          : _.currentSlide + _.getSlideCount();
         _.currentDirection = 0;
         break;
-      
+
       case 'right':
       case 'up':
-        slideCount = _.options.swipeToSlide ?
-          _.checkNavigable(_.currentSlide - _.getSlideCount()) :
-          _.currentSlide - _.getSlideCount();
+        slideCount = _.options.swipeToSlide
+          ? _.checkNavigable(_.currentSlide - _.getSlideCount())
+          : _.currentSlide - _.getSlideCount();
         _.currentDirection = 1;
         break;
-      
+
       default:
         slideCount = _.currentSlide;
     }
-    
+
     if (direction !== 'vertical') {
       _.slideHandler(slideCount);
       _.touchObject = {};
       EventManager.trigger(_.$slider, 'swipe', [_, direction]);
-    }
-  } else {
-    if ((_.touchObject.startX || 0) !== (_.touchObject.curX || 0)) {
-      _.slideHandler(_.currentSlide);
+    } else {
       _.touchObject = {};
     }
+  } else {
+    const moved =
+      (_.touchObject.startX || 0) !== (_.touchObject.curX || 0) ||
+      (_.touchObject.startY || 0) !== (_.touchObject.curY || 0);
+
+    if (moved) {
+      _.slideHandler(_.currentSlide);
+    }
+    _.touchObject = {};
   }
 }
 
@@ -243,33 +265,42 @@ export function swipeEnd(this: Slick, _event: Event): void {
  */
 export function swipeDirection(this: Slick): string {
   const _ = this;
-  
+
   const xDist = (_.touchObject.startX || 0) - (_.touchObject.curX || 0);
   const yDist = (_.touchObject.startY || 0) - (_.touchObject.curY || 0);
   const r = Math.atan2(yDist, xDist);
-  
-  let swipeAngle = Math.round(r * 180 / Math.PI);
+
+  let swipeAngle = Math.round((r * 180) / Math.PI);
   if (swipeAngle < 0) {
     swipeAngle = 360 - Math.abs(swipeAngle);
   }
-  
-  if ((swipeAngle <= 45) && (swipeAngle >= 0)) {
-    return (_.options.rtl === false ? 'left' : 'right');
+
+  if (_.options.verticalSwiping === true) {
+    if (swipeAngle >= 45 && swipeAngle <= 135) {
+      return 'down';
+    }
+    if (swipeAngle >= 225 && swipeAngle <= 315) {
+      return 'up';
+    }
   }
-  if ((swipeAngle <= 360) && (swipeAngle >= 315)) {
-    return (_.options.rtl === false ? 'left' : 'right');
+
+  if (swipeAngle <= 45 && swipeAngle >= 0) {
+    return _.options.rtl === false ? 'left' : 'right';
   }
-  if ((swipeAngle >= 135) && (swipeAngle <= 225)) {
-    return (_.options.rtl === false ? 'right' : 'left');
+  if (swipeAngle <= 360 && swipeAngle >= 315) {
+    return _.options.rtl === false ? 'left' : 'right';
+  }
+  if (swipeAngle >= 135 && swipeAngle <= 225) {
+    return _.options.rtl === false ? 'right' : 'left';
   }
   if (_.options.verticalSwiping === true) {
-    if ((swipeAngle >= 35) && (swipeAngle <= 135)) {
+    if (swipeAngle >= 35 && swipeAngle <= 135) {
       return 'down';
     } else {
       return 'up';
     }
   }
-  
+
   return 'vertical';
 }
 
@@ -278,37 +309,40 @@ export function swipeDirection(this: Slick): string {
  */
 export function getSlideCount(this: Slick): number {
   const _ = this;
-  
-  const centerOffset = _.options.centerMode === true ? 
-    Math.floor(_.$list!.offsetWidth / 2) : 0;
-  const swipeTarget = ((_.swipeLeft || 0) * -1) + centerOffset;
-  
-  if (_.options.swipeToSlide === true) {
-    const slides = DOM.find(_.$slideTrack!, '.slick-slide');
+
+  const listSize = _.options.vertical ? DOM.height(_.$list!) : DOM.width(_.$list!);
+  const centerOffset = _.options.centerMode === true ? Math.floor(listSize / 2) : 0;
+  const swipeTarget = (_.swipeLeft || 0) * -1 + centerOffset;
+
+  if (_.options.swipeToSlide === true && _.$slideTrack) {
+    const slides = DOM.children(_.$slideTrack, '.slick-slide');
     let swipedSlide: HTMLElement | null = null;
-    
+
     for (const slide of slides) {
-      const slideOuterWidth = DOM.outerWidth(slide);
-      const slideOffset = slide.offsetLeft;
-      const adjustedOffset = _.options.centerMode !== true ? 
-        slideOffset + (slideOuterWidth / 2) : slideOffset;
-      const slideRightBoundary = adjustedOffset + slideOuterWidth;
-      
-      if (swipeTarget < slideRightBoundary) {
+      const slideOuterSize = _.options.vertical
+        ? DOM.outerHeight(slide)
+        : DOM.outerWidth(slide);
+      const slideOffset = _.options.vertical ? slide.offsetTop : slide.offsetLeft;
+      const adjustedOffset = _.options.centerMode !== true
+        ? slideOffset + slideOuterSize / 2
+        : slideOffset;
+      const slideEndBoundary = adjustedOffset + slideOuterSize;
+
+      if (swipeTarget < slideEndBoundary) {
         swipedSlide = slide;
         break;
       }
     }
-    
+
     if (swipedSlide) {
-      const slickIndex = parseInt(swipedSlide.getAttribute('data-slick-index') || '0');
+      const slickIndex = parseInt(swipedSlide.getAttribute('data-slick-index') || '0', 10);
       return Math.abs(slickIndex - _.currentSlide) || 1;
     }
-    
-    return _.options.slidesToScroll;
-  } else {
+
     return _.options.slidesToScroll;
   }
+
+  return _.options.slidesToScroll;
 }
 
 /**
@@ -316,10 +350,12 @@ export function getSlideCount(this: Slick): number {
  */
 export function checkNavigable(this: Slick, index: number): number {
   const _ = this;
-  
+
   const navigables = _.getNavigableIndexes();
+  if (navigables.length === 0) return 0;
+
   let prevNavigable = 0;
-  
+
   if (index > navigables[navigables.length - 1]) {
     index = navigables[navigables.length - 1];
   } else {
@@ -331,7 +367,7 @@ export function checkNavigable(this: Slick, index: number): number {
       prevNavigable = n;
     }
   }
-  
+
   return index;
 }
 
@@ -340,27 +376,31 @@ export function checkNavigable(this: Slick, index: number): number {
  */
 export function getNavigableIndexes(this: Slick): number[] {
   const _ = this;
-  
+
+  const slidesToScroll = Math.max(1, _.options.slidesToScroll);
+  const slidesToShow = Math.max(1, _.options.slidesToShow);
+  const slideCount = _.slideCount || 0;
+
+  if (slideCount === 0) return [];
+
   let breakPoint = 0;
   let counter = 0;
   const indexes: number[] = [];
   let max: number;
-  
+
   if (_.options.infinite === false) {
-    max = _.slideCount!;
+    max = slideCount;
   } else {
-    breakPoint = _.options.slidesToScroll * -1;
-    counter = _.options.slidesToScroll * -1;
-    max = _.slideCount! * 2;
+    breakPoint = slidesToScroll * -1;
+    counter = slidesToScroll * -1;
+    max = slideCount * 2;
   }
-  
+
   while (breakPoint < max) {
     indexes.push(breakPoint);
-    breakPoint = counter + _.options.slidesToScroll;
-    counter += _.options.slidesToScroll <= _.options.slidesToShow ? 
-      _.options.slidesToScroll : _.options.slidesToShow;
+    breakPoint = counter + slidesToScroll;
+    counter += slidesToScroll <= slidesToShow ? slidesToScroll : slidesToShow;
   }
-  
+
   return indexes;
 }
-

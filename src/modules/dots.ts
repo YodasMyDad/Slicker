@@ -12,31 +12,40 @@ import { EventManager } from './events';
  */
 export function buildDots(this: Slick): void {
   const _ = this;
-  
+
   if (_.options.dots === true && _.slideCount! > _.options.slidesToShow) {
     DOM.addClass(_.$slider, 'slick-dotted');
-    
+
     const dot = document.createElement('ul');
     DOM.addClass(dot, _.options.dotsClass);
-    
+
     const dotCount = _.getDotCount();
-    
+
     for (let i = 0; i <= dotCount; i += 1) {
       const li = document.createElement('li');
-      const button = _.options.customPaging.call(this, _, i);
-      li.appendChild(button);
+      const pagingResult = _.options.customPaging.call(this, _, i);
+      if (typeof pagingResult === 'string') {
+        const el = DOM.createElementFromHTML(pagingResult);
+        if (el) {
+          li.appendChild(el);
+        } else {
+          li.innerHTML = pagingResult;
+        }
+      } else if (pagingResult instanceof Node) {
+        li.appendChild(pagingResult);
+      }
       dot.appendChild(li);
     }
-    
-    const appendTarget = typeof _.options.appendDots === 'string' ?
-      DOM.getElement(_.options.appendDots) :
-      _.options.appendDots as HTMLElement;
-    
+
+    const appendTarget = typeof _.options.appendDots === 'string'
+      ? DOM.getElement(_.options.appendDots)
+      : (_.options.appendDots as HTMLElement);
+
     if (appendTarget) {
       appendTarget.appendChild(dot);
     }
     _.$dots = dot;
-    
+
     const firstDot = DOM.findOne(_.$dots, 'li');
     if (firstDot) {
       DOM.addClass(firstDot, 'slick-active');
@@ -49,53 +58,77 @@ export function buildDots(this: Slick): void {
  */
 export function updateDots(this: Slick): void {
   const _ = this;
-  
+
   if (_.$dots !== null) {
     const dots = DOM.find(_.$dots, 'li');
-    dots.forEach(dot => DOM.removeClass(dot, 'slick-active'));
-    
-    const activeDotIndex = Math.floor(_.currentSlide / _.options.slidesToScroll);
+    dots.forEach(dot => {
+      DOM.removeClass(dot, 'slick-active');
+      if (_.options.accessibility === true) {
+        const btn = DOM.findOne(dot, 'button');
+        if (btn) {
+          DOM.setAttributes(btn, { 'aria-selected': 'false', 'tabindex': '-1' });
+        }
+      }
+    });
+
+    if (dots.length === 0) return;
+
+    const slidesToScroll = Math.max(1, _.options.slidesToScroll);
+    const activeDotIndex = Math.min(
+      Math.floor(_.currentSlide / slidesToScroll),
+      dots.length - 1
+    );
     if (dots[activeDotIndex]) {
       DOM.addClass(dots[activeDotIndex], 'slick-active');
+      if (_.options.accessibility === true) {
+        const activeBtn = DOM.findOne(dots[activeDotIndex], 'button');
+        if (activeBtn) {
+          DOM.setAttributes(activeBtn, { 'aria-selected': 'true', 'tabindex': '0' });
+        }
+      }
     }
   }
 }
 
 /**
- * Get dot count
+ * Get dot count (0-based max dot index, matching Slick)
  */
 export function getDotCount(this: Slick): number {
   const _ = this;
-  
+
+  const slidesToScroll = Math.max(1, _.options.slidesToScroll);
+  const slidesToShow = Math.max(1, _.options.slidesToShow);
+  const slideCount = _.slideCount || 0;
+
+  if (slideCount === 0) return 0;
+
   let breakPoint = 0;
   let counter = 0;
   let pagerQty = 0;
-  
+
   if (_.options.infinite === true) {
-    if (_.slideCount! <= _.options.slidesToShow) {
+    if (slideCount <= slidesToShow) {
       ++pagerQty;
     } else {
-      while (breakPoint < _.slideCount!) {
+      while (breakPoint < slideCount) {
         ++pagerQty;
-        breakPoint = counter + _.options.slidesToScroll;
-        counter += _.options.slidesToScroll <= _.options.slidesToShow ? 
-          _.options.slidesToScroll : _.options.slidesToShow;
+        breakPoint = counter + slidesToScroll;
+        counter += slidesToScroll <= slidesToShow ? slidesToScroll : slidesToShow;
       }
     }
   } else if (_.options.centerMode === true) {
-    pagerQty = _.slideCount!;
+    pagerQty = slideCount;
   } else if (!_.options.asNavFor) {
-    pagerQty = 1 + Math.ceil((_.slideCount! - _.options.slidesToShow) / _.options.slidesToScroll);
+    pagerQty = 1 + Math.ceil(Math.max(0, slideCount - slidesToShow) / slidesToScroll);
   } else {
-    while (breakPoint < _.slideCount!) {
+    while (breakPoint < slideCount) {
       ++pagerQty;
-      breakPoint = counter + _.options.slidesToScroll;
-      counter += _.options.slidesToScroll <= _.options.slidesToShow ? 
-        _.options.slidesToScroll : _.options.slidesToShow;
+      breakPoint = counter + slidesToScroll;
+      counter += slidesToScroll <= slidesToShow ? slidesToScroll : slidesToShow;
     }
   }
-  
-  return pagerQty - 1;
+
+  return Math.max(0, pagerQty - 1);
 }
 
 /**
@@ -103,32 +136,40 @@ export function getDotCount(this: Slick): number {
  */
 export function initDotEvents(this: Slick): void {
   const _ = this;
-  
+
+  if (!_.$dots) return;
+
   if (_.options.dots === true && _.slideCount! > _.options.slidesToShow) {
-    EventManager.delegate(_.$dots!, 'click.slick', 'li', (event, target) => {
+    EventManager.off(_.$dots, 'click.slick keydown.slick');
+    EventManager.delegate(_.$dots, 'click.slick', 'li', (event, target) => {
       event.preventDefault();
-      // Each dot represents a full "page" jump, so map the dot index to the
-      // correct slide index based on slidesToScroll (mirrors jQuery Slick).
+      // Each dot represents a full "page" jump, mapping the dot index to the slide index
       const pageIndex = DOM.index(target);
       const slideIndex = pageIndex * _.options.slidesToScroll;
       (event as any).data = { message: 'index', index: slideIndex };
       _.boundChangeSlide(event);
     });
-    
+
     if (_.options.accessibility === true) {
-      EventManager.on(_.$dots!, 'keydown.slick', _.boundKeyHandler as EventListener);
+      EventManager.on(_.$dots, 'keydown.slick', _.boundKeyHandler as EventListener);
     }
   }
-  
-  if (_.options.dots === true && 
-      _.options.pauseOnDotsHover === true && 
-      _.slideCount! > _.options.slidesToShow) {
-    EventManager.delegate(_.$dots!, 'mouseenter.slick', 'li', () => {
-      _.interrupt(true);
-    });
-    
-    EventManager.delegate(_.$dots!, 'mouseleave.slick', 'li', () => {
-      _.interrupt(false);
+
+  if (
+    _.options.dots === true &&
+    _.options.pauseOnDotsHover === true &&
+    _.slideCount! > _.options.slidesToShow
+  ) {
+    // Bind directly on each <li> since mouseenter/mouseleave do not bubble
+    const dotItems = DOM.find(_.$dots, 'li');
+    dotItems.forEach(li => {
+      EventManager.off(li, 'mouseenter.slick mouseleave.slick');
+      EventManager.on(li, 'mouseenter.slick', () => {
+        _.interrupt(true);
+      });
+      EventManager.on(li, 'mouseleave.slick', () => {
+        _.interrupt(false);
+      });
     });
   }
 }
@@ -138,10 +179,9 @@ export function initDotEvents(this: Slick): void {
  */
 export function interrupt(this: Slick, toggle: boolean): void {
   const _ = this;
-  
-  if (!toggle) {
+
+  _.interrupted = toggle;
+  if (!toggle && _.options.autoplay && !_.paused) {
     _.autoPlay();
   }
-  _.interrupted = toggle;
 }
-

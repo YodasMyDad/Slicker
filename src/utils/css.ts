@@ -15,7 +15,6 @@ export interface TransformSupport {
  * Detect CSS transform and transition support
  */
 export function detectTransformSupport(): TransformSupport {
-  const bodyStyle = document.body.style;
   const support: TransformSupport = {
     transform: false,
     transition: false,
@@ -23,6 +22,17 @@ export function detectTransformSupport(): TransformSupport {
     transitionType: null,
     animType: null
   };
+
+  if (typeof document === 'undefined') {
+    return support;
+  }
+
+  const styleTarget = document.body || document.documentElement;
+  if (!styleTarget) {
+    return support;
+  }
+
+  const bodyStyle = styleTarget.style;
 
   // Check for transform support
   if (bodyStyle.transform !== undefined) {
@@ -65,23 +75,23 @@ export function detectTransformSupport(): TransformSupport {
     support.transitionType = 'OTransition';
   }
 
-  // Check for perspective support (needed for 3D transforms)
+  // Check for perspective support (needed for 3D transforms on legacy prefixed browsers)
   const perspectiveProperty = (bodyStyle as any).perspectiveProperty;
   const webkitPerspective = (bodyStyle as any).webkitPerspective;
   const MozPerspective = (bodyStyle as any).MozPerspective;
 
-  if (support.animType === 'OTransform' && 
-      perspectiveProperty === undefined && 
+  if (support.animType === 'OTransform' &&
+      perspectiveProperty === undefined &&
       webkitPerspective === undefined) {
     support.animType = null;
   }
-  if (support.animType === 'MozTransform' && 
-      perspectiveProperty === undefined && 
+  if (support.animType === 'MozTransform' &&
+      perspectiveProperty === undefined &&
       MozPerspective === undefined) {
     support.animType = null;
   }
-  if (support.animType === 'webkitTransform' && 
-      perspectiveProperty === undefined && 
+  if (support.animType === 'webkitTransform' &&
+      perspectiveProperty === undefined &&
       webkitPerspective === undefined) {
     support.animType = null;
   }
@@ -111,7 +121,7 @@ export function removeTransition(element: HTMLElement, transitionType: string): 
 }
 
 /**
- * Easing function mapping (jQuery easing to CSS cubic-bezier)
+ * Easing function mapping (jQuery easing to CSS easing)
  */
 export const easingMap: Record<string, string> = {
   'linear': 'linear',
@@ -127,7 +137,31 @@ export function getEasing(easing: string): string {
 }
 
 /**
+ * Apply numeric easing curve for RAF animations
+ */
+export function applyEasingCurve(progress: number, easing: string): number {
+  switch (easing) {
+    case 'linear':
+      return progress;
+    case 'ease-in':
+      return progress * progress;
+    case 'ease-out':
+      return progress * (2 - progress);
+    case 'swing':
+      return 0.5 - Math.cos(progress * Math.PI) / 2;
+    case 'ease':
+    case 'ease-in-out':
+      return progress < 0.5
+        ? 2 * progress * progress
+        : -1 + (4 - 2 * progress) * progress;
+    default:
+      return progress;
+  }
+}
+
+/**
  * Animate using CSS transitions
+ * Returns a cancel function to abort the transition cleanup cleanly
  */
 export interface AnimateOptions {
   duration: number;
@@ -140,123 +174,164 @@ export function animateCSS(
   props: Partial<CSSStyleDeclaration>,
   options: AnimateOptions,
   transitionType: string
-): void {
+): () => void {
   const { duration, easing, complete } = options;
-  
+
+  if (duration <= 0) {
+    removeTransition(element, transitionType);
+    Object.entries(props).forEach(([key, value]) => {
+      if (value !== undefined) {
+        (element.style as any)[key] = value;
+      }
+    });
+    complete?.();
+    return () => {};
+  }
+
   // Build transition string
   const transitions = Object.keys(props).map(prop => {
     const cssProp = prop.replace(/([A-Z])/g, '-$1').toLowerCase();
     return `${cssProp} ${duration}ms ${getEasing(easing)}`;
   }).join(', ');
-  
+
   // Set transition
   setTransition(element, transitions, transitionType);
-  
+
   // Apply properties
   Object.entries(props).forEach(([key, value]) => {
     if (value !== undefined) {
       (element.style as any)[key] = value;
     }
   });
-  
-  // Handle completion
-  if (complete) {
-    let completed = false;
-    const onTransitionEnd = () => {
-      if (completed) return;
-      completed = true;
-      element.removeEventListener('transitionend', onTransitionEnd);
-      element.removeEventListener('webkitTransitionEnd', onTransitionEnd);
-      clearTimeout(fallbackTimeout);
-      removeTransition(element, transitionType);
+
+  let completed = false;
+  const finish = (invokeComplete: boolean) => {
+    if (completed) return;
+    completed = true;
+    element.removeEventListener('transitionend', onTransitionEnd);
+    element.removeEventListener('webkitTransitionEnd', onTransitionEnd);
+    clearTimeout(fallbackTimeout);
+    removeTransition(element, transitionType);
+    if (invokeComplete && complete) {
       complete();
-    };
-    
-    element.addEventListener('transitionend', onTransitionEnd);
-    element.addEventListener('webkitTransitionEnd', onTransitionEnd);
-    
-    // Fallback timeout in case transitionend doesn't fire
-    const fallbackTimeout = setTimeout(() => {
-      if (completed) return;
-      completed = true;
-      element.removeEventListener('transitionend', onTransitionEnd);
-      element.removeEventListener('webkitTransitionEnd', onTransitionEnd);
-      removeTransition(element, transitionType);
-      complete();
-    }, duration + 50);
-  }
+    }
+  };
+
+  const onTransitionEnd = (event: Event) => {
+    // Ignore transitionend events bubbling up from descendant elements
+    if (event.target !== element) return;
+    finish(true);
+  };
+
+  element.addEventListener('transitionend', onTransitionEnd);
+  element.addEventListener('webkitTransitionEnd', onTransitionEnd);
+
+  // Fallback timeout in case transitionend doesn't fire (e.g. unchanged value or hidden tab)
+  const fallbackTimeout = window.setTimeout(() => {
+    finish(true);
+  }, duration + 50);
+
+  return () => finish(false);
 }
 
 /**
  * Animate using requestAnimationFrame (fallback for browsers without CSS transitions)
+ * Returns a cancel function to stop the animation loop
  */
 export function animateRAF(
   element: HTMLElement,
   props: Record<string, number>,
   options: AnimateOptions
-): void {
+): () => void {
   const { duration, easing, complete } = options;
+
+  if (duration <= 0) {
+    Object.entries(props).forEach(([key, endValue]) => {
+      (element.style as any)[key] = `${Math.ceil(endValue)}px`;
+    });
+    complete?.();
+    return () => {};
+  }
+
   const startTime = performance.now();
   const startValues: Record<string, number> = {};
-  
+
   // Get initial values
   Object.keys(props).forEach(key => {
     const currentValue = (element.style as any)[key];
     startValues[key] = parseFloat(currentValue) || 0;
   });
-  
+
+  let rafId = 0;
+  let cancelled = false;
+
   function animate(currentTime: number) {
-    const elapsed = currentTime - startTime;
+    if (cancelled) return;
+    const elapsed = Math.max(0, currentTime - startTime);
     const progress = Math.min(elapsed / duration, 1);
-    
-    // Apply easing (simple linear for now, can be extended)
-    const easedProgress = easing === 'linear' ? progress : 
-                         easing === 'ease-in' ? progress * progress :
-                         easing === 'ease-out' ? progress * (2 - progress) :
-                         progress; // default
-    
+    const easedProgress = applyEasingCurve(progress, easing);
+
     // Update properties
     Object.entries(props).forEach(([key, endValue]) => {
       const startValue = startValues[key];
       const currentValue = startValue + (endValue - startValue) * easedProgress;
       (element.style as any)[key] = `${Math.ceil(currentValue)}px`;
     });
-    
+
     if (progress < 1) {
-      requestAnimationFrame(animate);
+      rafId = requestAnimationFrame(animate);
     } else if (complete) {
       complete();
     }
   }
-  
-  requestAnimationFrame(animate);
+
+  rafId = requestAnimationFrame(animate);
+
+  return () => {
+    cancelled = true;
+    if (rafId) cancelAnimationFrame(rafId);
+  };
 }
 
 /**
  * Fade animation
+ * Returns a cancel function to stop the animation loop
  */
 export function fade(
   element: HTMLElement,
   opacity: number,
   duration: number,
   callback?: () => void
-): void {
+): () => void {
+  if (duration <= 0) {
+    element.style.opacity = String(opacity);
+    callback?.();
+    return () => {};
+  }
+
   const start = parseFloat(window.getComputedStyle(element).opacity) || 0;
   const startTime = performance.now();
-  
+  let rafId = 0;
+  let cancelled = false;
+
   function animate(currentTime: number) {
-    const elapsed = currentTime - startTime;
+    if (cancelled) return;
+    const elapsed = Math.max(0, currentTime - startTime);
     const progress = Math.min(elapsed / duration, 1);
-    
+
     element.style.opacity = String(start + (opacity - start) * progress);
-    
+
     if (progress < 1) {
-      requestAnimationFrame(animate);
+      rafId = requestAnimationFrame(animate);
     } else if (callback) {
       callback();
     }
   }
-  
-  requestAnimationFrame(animate);
-}
 
+  rafId = requestAnimationFrame(animate);
+
+  return () => {
+    cancelled = true;
+    if (rafId) cancelAnimationFrame(rafId);
+  };
+}

@@ -5,96 +5,129 @@
 
 import type { Slick } from '../core/SlickComplete';
 import * as DOM from '../utils/dom';
-import { animateCSS, animateRAF, fade, setTransform, setTransition, removeTransition } from '../utils/css';
+import {
+  animateCSS,
+  animateRAF,
+  applyEasingCurve,
+  fade,
+  setTransform,
+  setTransition,
+  removeTransition
+} from '../utils/css';
 
 /**
  * Animate slide to target position
  */
 export function animateSlide(this: Slick, targetLeft: number, callback?: () => void): void {
   const _ = this;
-  
+
+  // Cancel any overlapping in-flight animation cleanly
+  if (_.animationTimer !== null) {
+    clearTimeout(_.animationTimer);
+    _.animationTimer = null;
+  }
+  if (_.animationCancel) {
+    _.animationCancel();
+    _.animationCancel = null;
+  }
+
   _.animateHeight();
-  
+
   if (_.options.rtl === true && _.options.vertical === false) {
     targetLeft = -targetLeft;
   }
-  
+
   if (_.transformsEnabled === false) {
-    // Use jQuery-style animation (fallback)
-    if (_.options.vertical === false) {
-      if (_.$slideTrack) {
-        animateRAF(_.$slideTrack, { left: targetLeft }, {
-          duration: _.options.speed,
-          easing: _.options.easing,
-          complete: callback
-        });
-      }
-    } else {
-      if (_.$slideTrack) {
-        animateRAF(_.$slideTrack, { top: targetLeft }, {
-          duration: _.options.speed,
-          easing: _.options.easing,
-          complete: callback
-        });
-      }
+    if (!_.$slideTrack) {
+      callback?.();
+      return;
     }
-  } else {
-    if (_.cssTransitions === false) {
-      // Use manual animation with transforms
-      if (_.options.rtl === true) {
-        _.currentLeft = -(_.currentLeft || 0);
+
+    const prop = _.options.vertical === false ? 'left' : 'top';
+    _.animationCancel = animateRAF(
+      _.$slideTrack,
+      { [prop]: targetLeft },
+      {
+        duration: _.options.speed,
+        easing: _.options.easing,
+        complete: () => {
+          _.animationCancel = null;
+          if (!_.unslicked) callback?.();
+        }
       }
-      
-      const startLeft = _.currentLeft || 0;
-      const startTime = performance.now();
-      
-      const animate = (currentTime: number) => {
-        const elapsed = currentTime - startTime;
-        const progress = Math.min(elapsed / _.options.speed, 1);
-        const now = Math.ceil(startLeft + (targetLeft - startLeft) * progress);
-        
-        if (_.$slideTrack) {
-          if (_.options.vertical === false) {
-            const transform = `translate(${now}px, 0px)`;
-            setTransform(_.$slideTrack, transform, _.animType || 'transform');
-          } else {
-            const transform = `translate(0px, ${now}px)`;
-            setTransform(_.$slideTrack, transform, _.animType || 'transform');
-          }
-        }
-        
-        if (progress < 1) {
-          requestAnimationFrame(animate);
-        } else {
-          if (callback) {
-            callback();
-          }
-        }
-      };
-      
-      requestAnimationFrame(animate);
-    } else {
-      // Use CSS transitions
-      _.applyTransition();
-      targetLeft = Math.ceil(targetLeft);
-      
+    );
+    return;
+  }
+
+  if (_.cssTransitions === false) {
+    const startLeft =
+      _.options.rtl === true && _.options.vertical === false
+        ? -(_.currentLeft || 0)
+        : _.currentLeft || 0;
+
+    if (_.options.speed <= 0) {
       if (_.$slideTrack) {
-        let transform: string;
-        if (_.options.vertical === false) {
-          transform = `translate3d(${targetLeft}px, 0px, 0px)`;
-        } else {
-          transform = `translate3d(0px, ${targetLeft}px, 0px)`;
-        }
-        
+        const now = Math.ceil(targetLeft);
+        const transform = _.options.vertical === false
+          ? `translate(${now}px, 0px)`
+          : `translate(0px, ${now}px)`;
         setTransform(_.$slideTrack, transform, _.animType || 'transform');
       }
-      
-      if (callback) {
-        setTimeout(() => {
-          _.disableTransition();
-          callback();
-        }, _.options.speed);
+      if (!_.unslicked) callback?.();
+      return;
+    }
+
+    const startTime = performance.now();
+    let rafId = 0;
+    let cancelled = false;
+
+    const animate = (currentTime: number) => {
+      if (cancelled || _.unslicked) return;
+      const elapsed = Math.max(0, currentTime - startTime);
+      const progress = Math.min(elapsed / _.options.speed, 1);
+      const easedProgress = applyEasingCurve(progress, _.options.easing);
+      const now = Math.ceil(startLeft + (targetLeft - startLeft) * easedProgress);
+
+      if (_.$slideTrack) {
+        const transform = _.options.vertical === false
+          ? `translate(${now}px, 0px)`
+          : `translate(0px, ${now}px)`;
+        setTransform(_.$slideTrack, transform, _.animType || 'transform');
       }
+
+      if (progress < 1) {
+        rafId = requestAnimationFrame(animate);
+      } else {
+        _.animationCancel = null;
+        if (!_.unslicked) callback?.();
+      }
+    };
+
+    _.animationCancel = () => {
+      cancelled = true;
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+    rafId = requestAnimationFrame(animate);
+  } else {
+    // Use CSS transitions
+    _.applyTransition();
+    targetLeft = Math.ceil(targetLeft);
+
+    if (_.$slideTrack) {
+      const transform = _.options.vertical === false
+        ? `translate3d(${targetLeft}px, 0px, 0px)`
+        : `translate3d(0px, ${targetLeft}px, 0px)`;
+
+      setTransform(_.$slideTrack, transform, _.animType || 'transform');
+    }
+
+    if (callback) {
+      _.animationTimer = window.setTimeout(() => {
+        _.animationTimer = null;
+        if (_.unslicked) return;
+        _.disableTransition();
+        callback();
+      }, _.options.speed);
     }
   }
 }
@@ -104,19 +137,46 @@ export function animateSlide(this: Slick, targetLeft: number, callback?: () => v
  */
 export function animateHeight(this: Slick): void {
   const _ = this;
-  
-  if (_.options.slidesToShow === 1 && 
-      _.options.adaptiveHeight === true && 
-      _.options.vertical === false) {
+
+  if (
+    _.options.slidesToShow === 1 &&
+    _.options.adaptiveHeight === true &&
+    _.options.vertical === false &&
+    _.$slides[_.currentSlide] &&
+    _.$list
+  ) {
     const targetHeight = DOM.outerHeight(_.$slides[_.currentSlide], true);
-    
-    if (_.$list) {
-      animateCSS(_.$list, {
-        height: `${targetHeight}px`
-      }, {
-        duration: _.options.speed,
-        easing: _.options.easing
-      }, _.transitionType || 'transition');
+
+    if (_.heightAnimationCancel) {
+      _.heightAnimationCancel();
+      _.heightAnimationCancel = null;
+    }
+
+    if (_.cssTransitions) {
+      _.heightAnimationCancel = animateCSS(
+        _.$list,
+        { height: `${targetHeight}px` },
+        {
+          duration: _.options.speed,
+          easing: _.options.cssEase,
+          complete: () => {
+            _.heightAnimationCancel = null;
+          }
+        },
+        _.transitionType || 'transition'
+      );
+    } else {
+      _.heightAnimationCancel = animateRAF(
+        _.$list,
+        { height: targetHeight },
+        {
+          duration: _.options.speed,
+          easing: _.options.easing,
+          complete: () => {
+            _.heightAnimationCancel = null;
+          }
+        }
+      );
     }
   }
 }
@@ -126,25 +186,19 @@ export function animateHeight(this: Slick): void {
  */
 export function applyTransition(this: Slick, slide?: number): void {
   const _ = this;
-  
+
   if (!_.transitionType) return;
-  
-  let transitionValue: string;
-  
-  if (_.options.fade === false) {
-    transitionValue = `${_.transformType} ${_.options.speed}ms ${_.options.cssEase}`;
-  } else {
-    transitionValue = `opacity ${_.options.speed}ms ${_.options.cssEase}`;
-  }
-  
+
+  const transitionValue = _.options.fade === false
+    ? `${_.transformType} ${_.options.speed}ms ${_.options.cssEase}`
+    : `opacity ${_.options.speed}ms ${_.options.cssEase}`;
+
   if (_.options.fade === false) {
     if (_.$slideTrack) {
       setTransition(_.$slideTrack, transitionValue, _.transitionType);
     }
-  } else {
-    if (slide !== undefined && _.$slides[slide]) {
-      setTransition(_.$slides[slide], transitionValue, _.transitionType);
-    }
+  } else if (slide !== undefined && _.$slides[slide]) {
+    setTransition(_.$slides[slide], transitionValue, _.transitionType);
   }
 }
 
@@ -153,17 +207,15 @@ export function applyTransition(this: Slick, slide?: number): void {
  */
 export function disableTransition(this: Slick, slide?: number): void {
   const _ = this;
-  
+
   if (!_.transitionType) return;
-  
+
   if (_.options.fade === false) {
     if (_.$slideTrack) {
       removeTransition(_.$slideTrack, _.transitionType);
     }
-  } else {
-    if (slide !== undefined && _.$slides[slide]) {
-      removeTransition(_.$slides[slide], _.transitionType);
-    }
+  } else if (slide !== undefined && _.$slides[slide]) {
+    removeTransition(_.$slides[slide], _.transitionType);
   }
 }
 
@@ -172,23 +224,43 @@ export function disableTransition(this: Slick, slide?: number): void {
  */
 export function fadeSlide(this: Slick, slideIndex: number, callback?: () => void): void {
   const _ = this;
-  
+  const slide = _.$slides[slideIndex];
+
+  if (!slide) {
+    callback?.();
+    return;
+  }
+
+  if (_.animationTimer !== null) {
+    clearTimeout(_.animationTimer);
+    _.animationTimer = null;
+  }
+  if (_.animationCancel) {
+    _.animationCancel();
+    _.animationCancel = null;
+  }
+
   if (_.cssTransitions === false) {
-    DOM.setCSS(_.$slides[slideIndex], {
+    DOM.setCSS(slide, {
       zIndex: String(_.options.zIndex)
     });
-    
-    fade(_.$slides[slideIndex], 1, _.options.speed, callback);
+
+    _.animationCancel = fade(slide, 1, _.options.speed, () => {
+      _.animationCancel = null;
+      if (!_.unslicked) callback?.();
+    });
   } else {
     _.applyTransition(slideIndex);
-    
-    DOM.setCSS(_.$slides[slideIndex], {
+
+    DOM.setCSS(slide, {
       opacity: '1',
       zIndex: String(_.options.zIndex)
     });
-    
+
     if (callback) {
-      setTimeout(() => {
+      _.animationTimer = window.setTimeout(() => {
+        _.animationTimer = null;
+        if (_.unslicked) return;
         _.disableTransition(slideIndex);
         callback();
       }, _.options.speed);
@@ -201,20 +273,34 @@ export function fadeSlide(this: Slick, slideIndex: number, callback?: () => void
  */
 export function fadeSlideOut(this: Slick, slideIndex: number): void {
   const _ = this;
-  
+  const slide = _.$slides[slideIndex];
+  if (!slide) return;
+
+  if (_.fadeOutTimer !== null) {
+    clearTimeout(_.fadeOutTimer);
+    _.fadeOutTimer = null;
+  }
+
   if (_.cssTransitions === false) {
-    fade(_.$slides[slideIndex], 0, _.options.speed, () => {
-      DOM.setCSS(_.$slides[slideIndex], {
+    fade(slide, 0, _.options.speed, () => {
+      if (_.unslicked) return;
+      DOM.setCSS(slide, {
         zIndex: String(_.options.zIndex - 2)
       });
     });
   } else {
     _.applyTransition(slideIndex);
-    
-    DOM.setCSS(_.$slides[slideIndex], {
+
+    DOM.setCSS(slide, {
       opacity: '0',
       zIndex: String(_.options.zIndex - 2)
     });
+
+    _.fadeOutTimer = window.setTimeout(() => {
+      _.fadeOutTimer = null;
+      if (_.unslicked) return;
+      _.disableTransition(slideIndex);
+    }, _.options.speed);
   }
 }
 
@@ -223,28 +309,25 @@ export function fadeSlideOut(this: Slick, slideIndex: number): void {
  */
 export function setCSS(this: Slick, position: number): void {
   const _ = this;
-  
-  if (_.options.rtl === true) {
+
+  if (_.options.rtl === true && _.options.vertical === false) {
     position = -position;
   }
-  
-  const x = _.positionProp === 'left' ? Math.ceil(position) + 'px' : '0px';
-  const y = _.positionProp === 'top' ? Math.ceil(position) + 'px' : '0px';
-  
+
+  const x = _.positionProp === 'left' ? `${Math.ceil(position)}px` : '0px';
+  const y = _.positionProp === 'top' ? `${Math.ceil(position)}px` : '0px';
+
   if (_.transformsEnabled === false) {
-    if (_.$slideTrack) {
+    if (_.$slideTrack && _.positionProp) {
       DOM.setCSS(_.$slideTrack, {
-        [_.positionProp as string]: _.positionProp === 'left' ? x : y
+        [_.positionProp]: _.positionProp === 'left' ? x : y
       });
     }
   } else {
-    let transform: string;
-    if (_.cssTransitions === false) {
-      transform = `translate(${x}, ${y})`;
-    } else {
-      transform = `translate3d(${x}, ${y}, 0px)`;
-    }
-    
+    const transform = _.cssTransitions === false
+      ? `translate(${x}, ${y})`
+      : `translate3d(${x}, ${y}, 0px)`;
+
     if (_.$slideTrack && _.animType) {
       setTransform(_.$slideTrack, transform, _.animType);
     }
@@ -256,10 +339,12 @@ export function setCSS(this: Slick, position: number): void {
  */
 export function setFade(this: Slick): void {
   const _ = this;
-  
+
+  if (!_.$slides.length) return;
+
   _.$slides.forEach((slide, index) => {
     const targetLeft = (_.slideWidth || 0) * index * -1;
-    
+
     if (_.options.rtl === true) {
       DOM.setCSS(slide, {
         position: 'relative',
@@ -278,10 +363,11 @@ export function setFade(this: Slick): void {
       });
     }
   });
-  
-  DOM.setCSS(_.$slides[_.currentSlide], {
-    zIndex: String(_.options.zIndex - 1),
-    opacity: '1'
-  });
-}
 
+  if (_.$slides[_.currentSlide]) {
+    DOM.setCSS(_.$slides[_.currentSlide], {
+      zIndex: String(_.options.zIndex - 1),
+      opacity: '1'
+    });
+  }
+}

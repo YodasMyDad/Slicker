@@ -1,14 +1,14 @@
 # Slicker Carousel
-**Version 1.0.0** - Vanilla TypeScript rewrite with zero dependencies
+**Version 1.1.0** - Vanilla TypeScript rewrite with zero dependencies
 
 ## About This Version
 
 Slicker is the modern TypeScript rewrite of Ken Wheeler's Slick carousel (Credits and links below). It keeps every feature, removes the jQuery requirement, and ships both ES modules and UMD builds with a single unified CSS file.
 
 - No dependencies - no jQuery required
-- Modern JavaScript (ES6+) with TypeScript types included
+- Modern JavaScript (ES6+) with full TypeScript types included
 - Smaller bundles and faster performance via native DOM APIs
-- Single CSS file combining core and theme styles
+- Single CSS file combining core and pure-CSS theme styles (no icon font dependency)
 - Same API surface as the original Slick
 
 ---
@@ -17,12 +17,12 @@ Slicker is the modern TypeScript rewrite of Ken Wheeler's Slick carousel (Credit
 
 ### 1. Include CSS (single unified stylesheet)
 ```html
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@yodasmydad/slicker@1.0.0/slicker.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@yodasmydad/slicker@1.1.0/slicker.css">
 ```
 
 ### 2. Include JavaScript
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@yodasmydad/slicker@1.0.0/slicker.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@yodasmydad/slicker@1.1.0/slicker.js"></script>
 ```
 
 ### 3. Initialize
@@ -48,16 +48,22 @@ Slicker is the modern TypeScript rewrite of Ken Wheeler's Slick carousel (Credit
 
 ## Installation
 
-### CDN (Recommended)
+### CDN (jsDelivr via npm - Recommended)
 ```html
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@yodasmydad/slicker@1.0.0/slicker.css">
-<script src="https://cdn.jsdelivr.net/npm/@yodasmydad/slicker@1.0.0/slicker.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@yodasmydad/slicker@1.1.0/slicker.css">
+<script src="https://cdn.jsdelivr.net/npm/@yodasmydad/slicker@1.1.0/slicker.js"></script>
 <script>
   var slider = Slicker.init('.slider', {
     dots: true,
     arrows: true  // enabled by default
   });
 </script>
+```
+
+### CDN (jsDelivr via GitHub Release)
+```html
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/YodasMyDad/Slicker@v1.1.0/slicker.css">
+<script src="https://cdn.jsdelivr.net/gh/YodasMyDad/Slicker@v1.1.0/slicker.js"></script>
 ```
 
 ### npm
@@ -318,6 +324,9 @@ npm install
 # Development mode
 npm run dev
 
+# Run automated test suite
+npm test
+
 # Build for production
 npm run build
 
@@ -325,7 +334,7 @@ npm run build
 # - slicker.js (UMD, minified)
 # - slicker.esm.js (ES Module)
 # - slicker.css (styles)
-# - index.d.ts (TypeScript definitions)
+# - index.d.ts + dts/ (TypeScript definitions)
 ```
 
 ### Improvements
@@ -333,6 +342,7 @@ npm run build
 - Modern ES6+ code and tree-shakeable modules
 - Full TypeScript support
 - Better performance with native APIs
+- Pure CSS arrows and pagination dots (zero font requests)
 - Smaller bundle size
 
 ---
@@ -343,8 +353,10 @@ npm run build
 slicker.js       # UMD build (minified)
 slicker.esm.js   # ES Module build
 slicker.css      # Unified stylesheet
-index.d.ts       # TypeScript definitions
+index.d.ts       # TypeScript definitions entry point
+dts/             # Generated TypeScript declaration modules
 src/             # TypeScript source (includes slicker.scss)
+tests/           # Vitest unit & integration test suite
 slick/           # Original jQuery Slick distribution for reference/legacy
 index.html       # Examples and demos
 ```

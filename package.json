@@ -60,6 +60,6 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/YodasMyDad/Slicker"
+    "url": "git+https://github.com/YodasMyDad/Slicker.git"
   }
 }
